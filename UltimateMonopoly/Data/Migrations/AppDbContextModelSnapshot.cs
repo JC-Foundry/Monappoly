@@ -17,7 +17,7 @@ namespace UltimateMonopoly.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.16")
+                .HasAnnotation("ProductVersion", "9.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
@@ -1224,6 +1224,119 @@ namespace UltimateMonopoly.Data.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.CustomBoard", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeletedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("DeletedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(10240)
+                        .HasColumnType("varchar(10240)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("LastModifiedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("RestoredById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("RestoredUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("CustomBoards");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.CustomBoardSpace", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("BoardId")
+                        .IsRequired()
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeletedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("DeletedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<ushort>("Index")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("LastModifiedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<int?>("PropertyColour")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RestoredById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("RestoredUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("SpaceType")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId");
+
+                    b.ToTable("CustomBoardSpaces");
+                });
+
             modelBuilder.Entity("JC.Communication.Logging.Models.Email.EmailContentLog", b =>
                 {
                     b.HasOne("JC.Communication.Logging.Models.Email.EmailLog", "EmailLog")
@@ -1403,6 +1516,28 @@ namespace UltimateMonopoly.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.CustomBoard", b =>
+                {
+                    b.HasOne("UltimateMonopoly.Data.AppUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.CustomBoardSpace", b =>
+                {
+                    b.HasOne("UltimateMonopoly.Models.DataModels.Boards.CustomBoard", "Board")
+                        .WithMany("Spaces")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+                });
+
             modelBuilder.Entity("JC.Communication.Logging.Models.Email.EmailLog", b =>
                 {
                     b.Navigation("EmailContentLog");
@@ -1426,6 +1561,11 @@ namespace UltimateMonopoly.Data.Migrations
             modelBuilder.Entity("JC.Communication.Notifications.Models.Notification", b =>
                 {
                     b.Navigation("Style");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.CustomBoard", b =>
+                {
+                    b.Navigation("Spaces");
                 });
 #pragma warning restore 612, 618
         }

@@ -1495,7 +1495,7 @@ namespace UltimateMonopoly.Data.Migrations
 
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Social.ReportedUser", b =>
                 {
-                    b.Property<string>("BlockedUserId")
+                    b.Property<string>("BlockedId")
                         .HasMaxLength(38)
                         .HasColumnType("varchar(38)");
 
@@ -1533,7 +1533,7 @@ namespace UltimateMonopoly.Data.Migrations
                     b.Property<DateTime?>("RestoredUtc")
                         .HasColumnType("datetime(6)");
 
-                    b.HasKey("BlockedUserId");
+                    b.HasKey("BlockedId");
 
                     b.ToTable("ReportedUsers");
                 });
@@ -1732,7 +1732,7 @@ namespace UltimateMonopoly.Data.Migrations
                 {
                     b.HasOne("UltimateMonopoly.Models.DataModels.Social.BlockedUser", "BlockedUser")
                         .WithMany()
-                        .HasForeignKey("BlockedUserId")
+                        .HasForeignKey("BlockedId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

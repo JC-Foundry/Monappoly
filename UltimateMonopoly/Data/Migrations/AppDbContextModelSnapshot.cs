@@ -17,7 +17,7 @@ namespace UltimateMonopoly.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.11")
+                .HasAnnotation("ProductVersion", "9.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
@@ -1244,7 +1244,7 @@ namespace UltimateMonopoly.Data.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
-            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.CustomBoard", b =>
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.BoardSkin", b =>
                 {
                     b.Property<string>("Id")
                         .HasMaxLength(38)
@@ -1293,10 +1293,10 @@ namespace UltimateMonopoly.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("CustomBoards");
+                    b.ToTable("BoardSkins");
                 });
 
-            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.CustomBoardSpace", b =>
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.BoardSkinSpace", b =>
                 {
                     b.Property<string>("Id")
                         .HasMaxLength(38)
@@ -1352,7 +1352,7 @@ namespace UltimateMonopoly.Data.Migrations
 
                     b.HasIndex("BoardId");
 
-                    b.ToTable("CustomBoardSpaces");
+                    b.ToTable("BoardSkinSpaces");
                 });
 
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Social.BlockedUser", b =>
@@ -1717,15 +1717,15 @@ namespace UltimateMonopoly.Data.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.CustomBoardSpace", b =>
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.BoardSkinSpace", b =>
                 {
-                    b.HasOne("UltimateMonopoly.Models.DataModels.Boards.CustomBoard", "Board")
+                    b.HasOne("UltimateMonopoly.Models.DataModels.Boards.BoardSkin", "BoardSkin")
                         .WithMany("Spaces")
                         .HasForeignKey("BoardId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Board");
+                    b.Navigation("BoardSkin");
                 });
 
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Social.ReportedUser", b =>
@@ -1764,7 +1764,7 @@ namespace UltimateMonopoly.Data.Migrations
                     b.Navigation("Style");
                 });
 
-            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.CustomBoard", b =>
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.BoardSkin", b =>
                 {
                     b.Navigation("Spaces");
                 });

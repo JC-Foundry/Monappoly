@@ -17,7 +17,7 @@ namespace UltimateMonopoly.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.16")
+                .HasAnnotation("ProductVersion", "9.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
@@ -1355,6 +1355,48 @@ namespace UltimateMonopoly.Data.Migrations
                     b.ToTable("BoardSkinSpaces");
                 });
 
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.SharedBoardSkin", b =>
+                {
+                    b.Property<string>("BoardSkinId")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeletedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("DeletedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("LastModifiedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("RestoredById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("RestoredUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("BoardSkinId", "UserId");
+
+                    b.ToTable("SharedBoardSkins");
+                });
+
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Social.BlockedUser", b =>
                 {
                     b.Property<string>("Id")
@@ -1728,6 +1770,17 @@ namespace UltimateMonopoly.Data.Migrations
                     b.Navigation("BoardSkin");
                 });
 
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.SharedBoardSkin", b =>
+                {
+                    b.HasOne("UltimateMonopoly.Models.DataModels.Boards.BoardSkin", "BoardSkin")
+                        .WithMany("SharedWith")
+                        .HasForeignKey("BoardSkinId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BoardSkin");
+                });
+
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Social.ReportedUser", b =>
                 {
                     b.HasOne("UltimateMonopoly.Models.DataModels.Social.BlockedUser", "BlockedUser")
@@ -1766,6 +1819,8 @@ namespace UltimateMonopoly.Data.Migrations
 
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Boards.BoardSkin", b =>
                 {
+                    b.Navigation("SharedWith");
+
                     b.Navigation("Spaces");
                 });
 #pragma warning restore 612, 618

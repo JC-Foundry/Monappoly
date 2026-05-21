@@ -1293,6 +1293,8 @@ namespace UltimateMonopoly.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("UserId");
+
                     b.ToTable("BoardSkins");
                 });
 
@@ -1394,7 +1396,237 @@ namespace UltimateMonopoly.Data.Migrations
 
                     b.HasKey("BoardSkinId", "UserId");
 
+                    b.HasIndex("UserId");
+
                     b.ToTable("SharedBoardSkins");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.Game", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("BoardId")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeletedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("DeletedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("JoinCode")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("varchar(7)");
+
+                    b.Property<string>("LastModifiedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<int>("Outcome")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RestoredById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("RestoredUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("RoundingRule")
+                        .HasColumnType("int");
+
+                    b.Property<int>("State")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId");
+
+                    b.HasIndex("CreatedById", "State");
+
+                    b.ToTable("Games");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.GamePlayer", b =>
+                {
+                    b.Property<string>("GameId")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeletedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("DeletedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<ushort?>("Dice1")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<ushort?>("Dice2")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("LastModifiedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<ushort>("OrderId")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<string>("RestoredById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("RestoredUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("GameId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("GameId", "Dice1", "Dice2")
+                        .IsUnique();
+
+                    b.ToTable("GamePlayers");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.GameSnapshot", b =>
+                {
+                    b.Property<string>("TurnId")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeletedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("DeletedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("GameId")
+                        .IsRequired()
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("LastModifiedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("RestoredById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("RestoredUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("StateJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.HasKey("TurnId");
+
+                    b.HasIndex("GameId");
+
+                    b.ToTable("GameSnapshots");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.GameTurn", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeletedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("DeletedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("GameId")
+                        .IsRequired()
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("IsFinalTurn")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("LastModifiedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("RestoredById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("RestoredUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<uint>("TurnNumber")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameId", "TurnNumber");
+
+                    b.HasIndex("GameId", "UserId");
+
+                    b.ToTable("GameTurns");
                 });
 
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Social.BlockedUser", b =>
@@ -1409,7 +1641,7 @@ namespace UltimateMonopoly.Data.Migrations
                         .HasColumnType("varchar(38)");
 
                     b.Property<string>("CreatedById")
-                        .HasColumnType("longtext");
+                        .HasColumnType("varchar(255)");
 
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("datetime(6)");
@@ -1437,6 +1669,10 @@ namespace UltimateMonopoly.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("BlockedUserId");
+
+                    b.HasIndex("CreatedById", "BlockedUserId");
+
                     b.ToTable("BlockedUsers");
                 });
 
@@ -1447,7 +1683,7 @@ namespace UltimateMonopoly.Data.Migrations
                         .HasColumnType("varchar(38)");
 
                     b.Property<string>("CreatedById")
-                        .HasColumnType("longtext");
+                        .HasColumnType("varchar(255)");
 
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("datetime(6)");
@@ -1483,6 +1719,10 @@ namespace UltimateMonopoly.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedById");
+
+                    b.HasIndex("FriendUserId");
+
                     b.ToTable("Friends");
                 });
 
@@ -1496,7 +1736,7 @@ namespace UltimateMonopoly.Data.Migrations
                         .HasColumnType("datetime(6)");
 
                     b.Property<string>("CreatedById")
-                        .HasColumnType("longtext");
+                        .HasColumnType("varchar(255)");
 
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("datetime(6)");
@@ -1531,6 +1771,10 @@ namespace UltimateMonopoly.Data.Migrations
                         .HasColumnType("varchar(38)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CreatedById");
+
+                    b.HasIndex("ToUserId");
 
                     b.ToTable("FriendRequests");
                 });
@@ -1781,6 +2025,64 @@ namespace UltimateMonopoly.Data.Migrations
                     b.Navigation("BoardSkin");
                 });
 
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.Game", b =>
+                {
+                    b.HasOne("UltimateMonopoly.Models.DataModels.Boards.BoardSkin", "BoardSkin")
+                        .WithMany()
+                        .HasForeignKey("BoardId");
+
+                    b.Navigation("BoardSkin");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.GamePlayer", b =>
+                {
+                    b.HasOne("UltimateMonopoly.Models.DataModels.Games.Game", "Game")
+                        .WithMany("Players")
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Game");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.GameSnapshot", b =>
+                {
+                    b.HasOne("UltimateMonopoly.Models.DataModels.Games.Game", "Game")
+                        .WithMany()
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("UltimateMonopoly.Models.DataModels.Games.GameTurn", "Turn")
+                        .WithMany()
+                        .HasForeignKey("TurnId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Game");
+
+                    b.Navigation("Turn");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.GameTurn", b =>
+                {
+                    b.HasOne("UltimateMonopoly.Models.DataModels.Games.Game", "Game")
+                        .WithMany()
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("UltimateMonopoly.Models.DataModels.Games.GamePlayer", "Player")
+                        .WithMany()
+                        .HasForeignKey("GameId", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Game");
+
+                    b.Navigation("Player");
+                });
+
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Social.ReportedUser", b =>
                 {
                     b.HasOne("UltimateMonopoly.Models.DataModels.Social.BlockedUser", "BlockedUser")
@@ -1822,6 +2124,11 @@ namespace UltimateMonopoly.Data.Migrations
                     b.Navigation("SharedWith");
 
                     b.Navigation("Spaces");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.Game", b =>
+                {
+                    b.Navigation("Players");
                 });
 #pragma warning restore 612, 618
         }

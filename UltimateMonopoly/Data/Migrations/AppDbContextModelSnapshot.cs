@@ -1338,7 +1338,7 @@ namespace UltimateMonopoly.Data.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("varchar(128)");
 
-                    b.Property<int?>("PropertyColour")
+                    b.Property<int?>("PropertySet")
                         .HasColumnType("int");
 
                     b.Property<string>("RestoredById")
@@ -2048,7 +2048,7 @@ namespace UltimateMonopoly.Data.Migrations
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.GameSnapshot", b =>
                 {
                     b.HasOne("UltimateMonopoly.Models.DataModels.Games.Game", "Game")
-                        .WithMany()
+                        .WithMany("Snapshots")
                         .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -2067,7 +2067,7 @@ namespace UltimateMonopoly.Data.Migrations
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.GameTurn", b =>
                 {
                     b.HasOne("UltimateMonopoly.Models.DataModels.Games.Game", "Game")
-                        .WithMany()
+                        .WithMany("Turns")
                         .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -2129,6 +2129,10 @@ namespace UltimateMonopoly.Data.Migrations
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.Game", b =>
                 {
                     b.Navigation("Players");
+
+                    b.Navigation("Snapshots");
+
+                    b.Navigation("Turns");
                 });
 #pragma warning restore 612, 618
         }

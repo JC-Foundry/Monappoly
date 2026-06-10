@@ -1680,6 +1680,293 @@ namespace UltimateMonopoly.Data.Migrations
                     b.ToTable("GameTurnEvents");
                 });
 
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.PlayerGameStat", b =>
+                {
+                    b.Property<string>("GameId")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("BalanceOverTimeJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<bool>("Bankrupted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<uint?>("BankruptedByAmount")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeletedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("DeletedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<uint>("DoublesRolled")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<string>("FPHandedInSetTypesJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<uint>("FinalBalance")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<long>("FinalNetWorth")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<uint?>("LargestRentPayment")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<ushort?>("LargestRentPaymentPropertyIndex")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<uint>("LargestSinglePayment")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<ushort?>("LargestSinglePaymentPropertyIndex")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<int?>("LargestSinglePaymentReason")
+                        .HasColumnType("int");
+
+                    b.Property<string>("LastModifiedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<ushort?>("LeastProfitablePropertyIndex")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<int?>("LeastProfitablePropertySet")
+                        .HasColumnType("int");
+
+                    b.Property<ushort>("MaxCompleteSets")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<uint>("MaxCompleteSetsTurnNumber")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyCollectedFromGo")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyEarned")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyFromBankruptPlayers")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyFromCards")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyFromDeals")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyFromDiceNumber")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyFromFreeParking")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyFromMortgaging")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyFromSelling")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyFromSnakeEyes")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyFromTriples")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneyGivenInDeals")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MoneySpent")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("MortgageFeesPaid")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<ushort>("MostLandedOnBoardIndex")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<ushort?>("MostProfitablePropertyIndex")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<int?>("MostProfitablePropertySet")
+                        .HasColumnType("int");
+
+                    b.Property<string>("NetWorthOverTimeJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<uint>("OutstandingLoanDebt")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("PeakBalance")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<int>("PeakBalanceTurnNumber")
+                        .HasColumnType("int");
+
+                    b.Property<long>("PeakNetWorth")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("PeakNetWorthTurnNumber")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PlayerId")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<ushort>("PropertiesPurged")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<string>("PropertyCountOverTimeJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<uint>("RentEarned")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("RentPaid")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<string>("RestoredById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("RestoredUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<uint>("SpentAcquiringProperty")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("SpentBuilding")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("SpentOnFines")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("SpentOnLeavingJail")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("SpentOnRepayingLoans")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("SpentUnmortgaging")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesChangedDirection")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesLandedOnFreeParking")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesLandedOnGo")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesLandedOnTax")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesLeftJailByDice")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesLeftJailByPaying")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesLeftJailByPlayingCard")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesMortgaged")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesPassedGo")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesSentToJail")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesSomeoneRolledYourDiceNumber")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesUnmortgaged")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TimesYouRolledYourDiceNumber")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TotalCardRolls")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<long>("TotalDistanceTraveledClockwise")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TotalDistanceTraveledCounterClockwise")
+                        .HasColumnType("bigint");
+
+                    b.Property<uint>("TotalJailTurns")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TotalLoanAmountTaken")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TotalLoanRepayments")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TotalLoansRepaid")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TotalLoansTaken")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<ushort>("TotalPropertiesAcquired")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<uint>("TotalPropertiesHandedInFP")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<ushort>("TotalPropertiesLost")
+                        .HasColumnType("smallint unsigned");
+
+                    b.Property<uint>("TotalPropertiesTakenFromFP")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TotalTurnRolls")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TriplesRolled")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<int>("TurnsSurvived")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("VoluntaryBankruptcy")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("WealthRankOverTimeJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.HasKey("GameId", "UserId");
+
+                    b.ToTable("PlayerGameStats");
+                });
+
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Social.BlockedUser", b =>
                 {
                     b.Property<string>("Id")
@@ -2151,6 +2438,25 @@ namespace UltimateMonopoly.Data.Migrations
                     b.Navigation("Game");
 
                     b.Navigation("GameTurn");
+                });
+
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Games.PlayerGameStat", b =>
+                {
+                    b.HasOne("UltimateMonopoly.Models.DataModels.Games.Game", "Game")
+                        .WithMany()
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("UltimateMonopoly.Models.DataModels.Games.GamePlayer", "Player")
+                        .WithMany()
+                        .HasForeignKey("GameId", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Game");
+
+                    b.Navigation("Player");
                 });
 
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Social.ReportedUser", b =>

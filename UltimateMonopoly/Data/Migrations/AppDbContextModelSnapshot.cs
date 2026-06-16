@@ -1967,6 +1967,59 @@ namespace UltimateMonopoly.Data.Migrations
                     b.ToTable("PlayerGameStats");
                 });
 
+            modelBuilder.Entity("UltimateMonopoly.Models.DataModels.PersistedCardIds", b =>
+                {
+                    b.Property<string>("CardId")
+                        .HasMaxLength(38)
+                        .HasColumnType("varchar(38)");
+
+                    b.Property<string>("CardText")
+                        .IsRequired()
+                        .HasColumnType("varchar(255)");
+
+                    b.Property<string>("ConditionIdJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("CreatedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DeletedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("DeletedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("GroupIdJson")
+                        .IsRequired()
+                        .HasColumnType("longtext");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("LastModifiedById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("LastModifiedUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("RestoredById")
+                        .HasColumnType("longtext");
+
+                    b.Property<DateTime?>("RestoredUtc")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("CardId");
+
+                    b.HasIndex("CardText")
+                        .IsUnique();
+
+                    b.ToTable("PersistedCardIds");
+                });
+
             modelBuilder.Entity("UltimateMonopoly.Models.DataModels.Social.BlockedUser", b =>
                 {
                     b.Property<string>("Id")

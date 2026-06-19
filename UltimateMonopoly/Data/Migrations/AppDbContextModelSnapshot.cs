@@ -1700,6 +1700,15 @@ namespace UltimateMonopoly.Data.Migrations
                     b.Property<uint?>("BankruptedByAmount")
                         .HasColumnType("int unsigned");
 
+                    b.Property<uint>("CardsNeverPlayed")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<string>("CardsPlayedByTypeJson")
+                        .HasColumnType("longtext");
+
+                    b.Property<string>("CardsTakenByTypeJson")
+                        .HasColumnType("longtext");
+
                     b.Property<string>("CreatedById")
                         .HasColumnType("longtext");
 
@@ -1723,6 +1732,15 @@ namespace UltimateMonopoly.Data.Migrations
 
                     b.Property<long>("FinalNetWorth")
                         .HasColumnType("bigint");
+
+                    b.Property<uint>("ImmunityCardsPlayed")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("ImmunityCardsTaken")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("InstantPlayCards")
+                        .HasColumnType("int unsigned");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("tinyint(1)");
@@ -1804,6 +1822,12 @@ namespace UltimateMonopoly.Data.Migrations
 
                     b.Property<ushort>("MostLandedOnBoardIndex")
                         .HasColumnType("smallint unsigned");
+
+                    b.Property<int?>("MostPlayedEngagement")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("MostPlayedTrigger")
+                        .HasColumnType("int");
 
                     b.Property<ushort?>("MostProfitablePropertyIndex")
                         .HasColumnType("smallint unsigned");
@@ -1911,6 +1935,12 @@ namespace UltimateMonopoly.Data.Migrations
                         .HasColumnType("int unsigned");
 
                     b.Property<uint>("TotalCardRolls")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TotalCardsPlayed")
+                        .HasColumnType("int unsigned");
+
+                    b.Property<uint>("TotalCardsTaken")
                         .HasColumnType("int unsigned");
 
                     b.Property<long>("TotalDistanceTraveledClockwise")

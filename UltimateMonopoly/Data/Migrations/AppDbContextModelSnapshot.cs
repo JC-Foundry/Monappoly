@@ -17,7 +17,7 @@ namespace UltimateMonopoly.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.17")
+                .HasAnnotation("ProductVersion", "9.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
@@ -1212,6 +1212,9 @@ namespace UltimateMonopoly.Data.Migrations
                         .HasColumnType("varchar(256)");
 
                     b.Property<bool>("EmailConfirmed")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<bool>("HasDismissedWelcome")
                         .HasColumnType("tinyint(1)");
 
                     b.Property<bool>("IsEnabled")

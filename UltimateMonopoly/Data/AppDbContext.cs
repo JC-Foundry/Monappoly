@@ -68,6 +68,7 @@ public class AppDbContext : IdentityDataDbContext<AppUser, AppRole>,
     public DbSet<EmailRecipientLog> EmailRecipientLogs { get; set; }
     public DbSet<EmailContentLog> EmailContentLogs { get; set; }
     public DbSet<EmailSentLog> EmailSentLogs { get; set; }
+    public DbSet<EmailAttachmentLog> EmailAttachmentLogs { get; set; }
 
     // Messaging
     public DbSet<ChatThread> ChatThreads { get; set; }

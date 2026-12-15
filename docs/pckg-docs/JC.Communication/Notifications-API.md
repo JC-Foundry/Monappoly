@@ -738,61 +738,29 @@ Validates both the notification and the style. The style must have at least one 
 
 ---
 
-## NotificationUIHelper
+# Data
 
-**Namespace:** `JC.Communication.Notifications.Helpers`
+## NotificationLogCleanupJob\<TContext\>
 
-Static helper providing default Bootstrap icon and colour class mappings for each `NotificationType`.
+**Namespace:** `JC.Communication.Notifications.Services`
+
+**Constraint:** `TContext : DbContext`
+
+Background job that cleans up old `NotificationLog` records in `TContext`'s database based on the configured retention settings. Implements `IBackgroundJob`. A non-generic `NotificationLogCleanupJob` is also provided that targets your default context; use the generic form (e.g. `NotificationLogCleanupJob<AppDbContext>`) to target a specific managed context.
 
 ### Methods
 
-#### GetIconClass(NotificationType type)
+#### ExecuteAsync(CancellationToken cancellationToken = default)
 
-**Returns:** `string`
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `type` | `NotificationType` | — | The notification type. |
-
-Returns the default Bootstrap icon CSS class for the type:
-
-| Type | Icon class |
-|------|-----------|
-| `Message` | `bi-chat-left-text` |
-| `Info` | `bi-info-circle` |
-| `Success` | `bi-check-circle` |
-| `Warning` | `bi-exclamation-triangle` |
-| `Error` | `bi-x-circle` |
-| `System` | `bi-cpu` |
-| `Task` | `bi-list-check` |
-| Unknown | `""` |
-
----
-
-#### GetColourClass(NotificationType type)
-
-**Returns:** `string`
+**Returns:** `Task`
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `type` | `NotificationType` | — | The notification type. |
+| `cancellationToken` | `CancellationToken` | `default` | Optional cancellation token. |
 
-Returns the default Bootstrap colour CSS class for the type:
-
-| Type | Colour class |
-|------|-------------|
-| `Message` | `primary` |
-| `Info` | `info` |
-| `Success` | `success` |
-| `Warning` | `warning` |
-| `Error` | `danger` |
-| `System` | `secondary` |
-| `Task` | `primary` |
-| Unknown | `secondary` |
+Executes the notification log cleanup. Does nothing if `EnableNotificationLogCleanupJob` is `false`. Queries all `NotificationLog` records with `CreatedUtc` older than the cutoff date (current UTC minus `NotificationLogRetentionMonths`). If `MinimumRetentionRecords` is greater than zero and greater than or equal to the matching log count, the cleanup is skipped entirely. When `NotificationLogCleanupChunkingValue` is greater than zero, the deletion set is limited to that many records. The minimum retention records are preserved by skipping the most recent records after ordering by descending `CreatedUtc`. Deletes matching records via hard delete.
 
 ---
-
-# Data
 
 ## INotificationDbContext
 

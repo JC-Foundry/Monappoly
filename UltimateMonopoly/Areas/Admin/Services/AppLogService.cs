@@ -3,6 +3,8 @@ using JC.Communication.Logging.Models.Messaging;
 using JC.Communication.Logging.Models.Notifications;
 using JC.Communication.Notifications.Models;
 using JC.Communication.Notifications.Services;
+using JC.Communication.Web.Framework;
+using JC.Communication.Web.Framework.Icons;
 using JC.Core.Enums;
 using JC.Core.Extensions;
 using JC.Core.Models;
@@ -34,17 +36,23 @@ public class AppLogService
     private readonly UserManagementService _users;
     private readonly NotificationService _notifications;
     private readonly GithubOptions _githubOptions;
+    private readonly ICommunicationIconDictionary _iconDictionary;
+    private readonly ICommunicationFrameworkDictionary _frameworkDictionary;
 
-    public AppLogService(IRepositoryManager repos, 
+    public AppLogService(IRepositoryManager repos,
         UserManagementService users,
         NotificationService notifications,
         IOptions<GithubOptions> githubOptions,
+        ICommunicationIconDictionary iconDictionary,
+        ICommunicationFrameworkDictionary frameworkDictionary,
         IUserInfo userInfo)
     {
         _repos = repos;
         _users = users;
         _notifications = notifications;
         _githubOptions = githubOptions.Value;
+        _iconDictionary = iconDictionary;
+        _frameworkDictionary = frameworkDictionary;
         
         if (!userInfo.IsInRole(SystemRoles.Admin) 
             && !userInfo.IsInRole(SystemRoles.SystemAdmin)
@@ -274,7 +282,9 @@ public class AppLogService
         var logsByNotification = await NotificationLogsByNotification(paged.Select(n => n.Id).ToList());
 
         var vms = paged
-            .Select(n => new NotificationViewModel(n, logsByNotification.GetValueOrDefault(n.Id) ?? []))
+            .Select(n => new NotificationViewModel(n, logsByNotification.GetValueOrDefault(n.Id) ?? [],
+                _iconDictionary.Icons.Notification(n.Type),
+                _frameworkDictionary.NotificationTypes.Colour(n.Type)))
             .ToList();
         return new PagedList<NotificationViewModel>(vms, paged.PageNumber, paged.PageSize, paged.TotalCount);
     }

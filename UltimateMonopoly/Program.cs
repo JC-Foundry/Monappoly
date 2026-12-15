@@ -3,6 +3,7 @@ using JC.Communication.Email.Models;
 using JC.Communication.Email.Models.Options;
 using JC.Communication.Extensions;
 using JC.Communication.Notifications.Models.Options;
+using JC.Communication.Web.Extensions;
 using JC.Core.Extensions;
 using JC.Github.Extensions;
 using JC.Identity.Authentication;
@@ -92,7 +93,7 @@ builder.Services.ConfigureCoreBackgroundJobs(options =>
 builder.Services.AddIdentity<AppUser, AppRole, AppDbContext>(
     configureMiddleware: options =>
     {
-        options.AccessDeniedRoute = "/Identity/Account/Disabled";
+        options.Default.AccessDeniedRoute = "/Identity/Account/Disabled";
     });
 
 // Identity password policy + email confirmation. Configured after AddIdentity so these override the
@@ -198,6 +199,8 @@ builder.Services.ConfigureMessagingBackgroundJobs(options =>
 
 // Communication — Notifications
 builder.Services.AddNotifications<AppDbContext>();
+// Notification type icons/colours (bell + admin log). Runs after AddWebDefaults, so its Bootstrap UI choice stands.
+builder.Services.AddCommunicationWeb();
 // Notification-log retention — keep 6 months. (No dedicated Configure extension ships for this one, so
 // the options are set through the standard Options pipeline the job reads via IOptions<>.)
 builder.Services.Configure<NotificationBackgroundJobOptions>(options =>
@@ -255,7 +258,7 @@ app.UseHangfireDashboard("/hangfire", new DashboardOptions
 await app.Services.MigrateDatabaseAsync<AppDbContext>();
 
 // Seed admin and roles
-await app.ConfigureAdminAndRolesAsync<AppUser, AppRole, AppDbContext, AppRoles>();
+await app.ConfigureAdminAndRolesAsync<AppUser, AppRole, AppRoles>();
 
 // XML sitemap — only the publicly crawlable content pages (everything else is behind global auth).
 // Emits the configured canonical origin (Routes:WebUrl, the same value the pages use for their

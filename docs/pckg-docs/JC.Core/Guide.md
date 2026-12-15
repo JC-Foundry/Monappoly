@@ -1,42 +1,46 @@
 # JC.Core — Guide
 
-Covers repository pattern usage, soft-delete and restore, pagination, audit trail behaviour, entity model hierarchy, background jobs, transactions, and utility helpers. See [Setup](Setup.md) for registration.
+Covers repository pattern usage, multiple DbContexts, soft-delete and restore, pagination, audit trail behaviour, entity model hierarchy, background jobs, transactions, and utility helpers. See [Setup](Setup.md) for registration.
 
 ## Repository pattern
 
 ### Basic CRUD
 
-Inject `IRepositoryContext<T>` for typed repository access:
+Inject `IRepositoryManager` and obtain a typed repository with `GetRepository<T>()`:
 
 ```csharp
-public class ProductService(IRepositoryContext<Product> products)
+public class ProductService(IRepositoryManager repositories)
 {
+    private readonly IRepositoryContext<Product> _products = repositories.GetRepository<Product>();
+
     public async Task<Product> CreateAsync(string name, decimal price)
     {
         var product = new Product { Name = name, Price = price };
-        return await products.AddAsync(product);
+        return await _products.AddAsync(product);
     }
 
     public async Task<Product?> GetAsync(int id)
     {
-        return await products.GetByIdAsync(id);
+        return await _products.GetByIdAsync(id);
     }
 
     public async Task<List<Product>> GetAllActiveAsync()
     {
-        return await products.GetAllAsync(p => !p.IsDeleted);
+        return await _products.GetAllAsync(p => !p.IsDeleted);
     }
 
     public async Task UpdateAsync(Product product)
     {
-        await products.UpdateAsync(product);
+        await _products.UpdateAsync(product);
     }
 }
 ```
 
-Every `AddAsync` call automatically populates `CreatedById` and `CreatedUtc` on entities extending `BaseCreateModel` (which includes both `AuditModel` and `LogModel`). Every `UpdateAsync` populates `LastModifiedById` and `LastModifiedUtc` on `AuditModel` entities. The user ID comes from `IUserInfo.UserId` — if JC.Identity is registered, this is the authenticated user; otherwise it falls back to `IUserInfo.MissingUserInfoId` (`"<NONE>"`).
+Every `AddAsync` call automatically populates `CreatedById` and `CreatedUtc` on entities extending `BaseCreateModel` (which includes both `AuditModel` and `LogModel`). Every `UpdateAsync` populates `LastModifiedById` and `LastModifiedUtc` on `AuditModel` entities. The user ID comes from `IUserInfo.UserId`. Where an identity package is registered this is the authenticated user, or whoever was established for a background job; where none is registered and `IUserInfo` cannot be resolved at all, it falls back to `IUserInfo.MissingUserInfoId` (`"<NONE>"`).
 
-**Nuance:** The base `DataDbContext` passes `null` for `IUserInfo` to the audit service, so audit fields will always record `"<NONE>"` as the user. If you need real user tracking, use JC.Identity's `IdentityDataDbContext` which injects the authenticated user's details.
+Those two are not the same state. An identity package that is registered but has not yet projected anything leaves the instance holding its system-user defaults, so the write is attributed to `"System__ID"` rather than `"<NONE>"`.
+
+**Nuance:** These entity audit fields (`CreatedById` and friends) are populated by the repository, which resolves `IUserInfo` from DI. The audit *trail* (`AuditEntry` rows) is written separately by the context on `SaveChangesAsync`, and `DataDbContext` now resolves the same ambient `IUserInfo` from the application service provider — so its entries record the real user when one is available and fall back to `"<NONE>"` only when no `IUserInfo` is registered. The entry additionally captures the repository-stamped actor in `ActionUserId`; see [Context user vs action user](#context-user-vs-action-user).
 
 ### Querying
 
@@ -186,7 +190,7 @@ This is useful for background services, data migrations, or any operation where 
 
 ### Accessing repositories
 
-`IRepositoryManager` acts as a unit of work, providing access to all registered repositories:
+`IRepositoryManager` acts as a unit of work, providing access to a repository for any entity type:
 
 ```csharp
 public class OrderService(IRepositoryManager repositoryManager)
@@ -209,9 +213,9 @@ public class OrderService(IRepositoryManager repositoryManager)
 }
 ```
 
-`GetRepository<T>()` resolves the `IRepositoryContext<T>` from DI on first access and caches it internally using a `ConcurrentDictionary`. Subsequent calls for the same entity type return the cached instance.
+`GetRepository<T>()` creates the `IRepositoryContext<T>` on first access and caches it internally using a `ConcurrentDictionary`. Subsequent calls for the same entity type return the cached instance.
 
-**Nuance:** You must register a repository context for every entity type you use — whether injecting `IRepositoryContext<T>` directly or accessing it via `GetRepository<T>()`. An unregistered type will throw at runtime. See [Setup](Setup.md) for `RegisterRepositoryContexts`.
+**Nuance:** `GetRepository<T>()` works for any class — there is no registration step for individual entity types. The repository is bound to your default context (the one registered with `AddCore`). To read or write a different context, use `For<TContext>()` — see [Multiple DbContexts](#multiple-dbcontexts).
 
 ### Transactions
 
@@ -249,7 +253,73 @@ public class TransferService(IRepositoryManager repositoryManager)
 
 `CommitTransactionAsync` calls `SaveChangesAsync` internally before committing, so you don't need to save manually. `RollbackTransactionAsync` discards all pending changes.
 
-**Nuance:** Only one transaction can be active at a time per `IRepositoryManager` instance. Calling `BeginTransactionAsync` while a transaction is already open does not throw — it starts a new one. Calling `CommitTransactionAsync` or `RollbackTransactionAsync` without an active transaction throws `InvalidOperationException`.
+**Nuance:** Only one transaction can be active at a time per `IRepositoryManager` instance. Calling `BeginTransactionAsync` while a transaction is already open does not throw or start a second one — it returns the transaction already in progress. Calling `CommitTransactionAsync` or `RollbackTransactionAsync` without an active transaction throws `InvalidOperationException`.
+
+## Multiple DbContexts
+
+When your application hosts more than one `DbContext` — for example a central admin application that manages several other applications' databases — `IRepositoryManager.For<TContext>()` gives you a repository bound to a specific context. The parameterless `GetRepository<T>()` always targets your default context (the one registered with `AddCore`); `For<TContext>()` targets any other registered context. See [Setup — Multiple DbContexts](Setup.md#multiple-dbcontexts--managed-contexts) for registering the additional contexts.
+
+### Reading and writing a managed context
+
+```csharp
+public class PortfolioAdminService(IRepositoryManager repositories)
+{
+    private readonly IRepositoryContext<Project> _projects =
+        repositories.For<PortfolioDbContext>().GetRepository<Project>();
+
+    public async Task<List<Project>> GetActiveAsync()
+        => await _projects.GetAllAsync(p => !p.IsDeleted);
+}
+```
+
+Repositories from `For<TContext>()` behave exactly like the default ones — audit fields, soft-delete, and pagination all work the same way. The only difference is which database they read and write.
+
+When the context type is only known at runtime — for example when iterating a list of managed contexts — use the non-generic `For(Type)` overload instead. It behaves identically and shares the same cache, so `For(typeof(PortfolioDbContext))` and `For<PortfolioDbContext>()` return the same manager:
+
+```csharp
+foreach (var contextType in managedContextTypes)
+{
+    var audits = repositories.For(contextType).GetRepository<AuditEntry>();
+    await audits.AddAsync(entry);
+}
+```
+
+### Shared entity types
+
+Some types exist in every context — `AuditEntry` (the audit trail) is the common example, since every `DataDbContext` has one. Name the context explicitly to disambiguate which database you mean:
+
+```csharp
+// Audit entries in the default (admin) database
+var ownAudits = repositories.GetRepository<AuditEntry>();
+
+// Audit entries in a managed application's database
+var portfolioAudits = repositories.For<PortfolioDbContext>().GetRepository<AuditEntry>();
+```
+
+This is the main reason to reach for `For<TContext>()` explicitly — a shared type like `AuditEntry` is ambiguous unless you say which context owns the instance you want.
+
+### Per-context transactions
+
+Each context owns its own transaction. Begin, commit, and roll back on the manager for the context you're writing to:
+
+```csharp
+var portfolio = repositories.For<PortfolioDbContext>();
+
+await portfolio.BeginTransactionAsync();
+try
+{
+    await portfolio.GetRepository<Project>().AddAsync(project, saveNow: false);
+    await portfolio.GetRepository<Milestone>().AddAsync(milestone, saveNow: false);
+    await portfolio.CommitTransactionAsync();
+}
+catch
+{
+    await portfolio.RollbackTransactionAsync();
+    throw;
+}
+```
+
+**Nuance:** A transaction is scoped to a single context — it cannot span two databases, and there is no distributed transaction support. If one logical operation writes to both your default context and a managed context, each needs its own transaction and they commit independently. The manager returned by `For<TContext>()` is cached per context for the lifetime of the scope, so calling `For<PortfolioDbContext>()` again returns the same instance and the same in-progress transaction. Asking for the context a manager is already bound to returns that same manager, so it too shares the in-progress transaction rather than opening a second one on the same connection.
 
 ## Soft-delete and restore
 
@@ -453,11 +523,81 @@ Each `AuditEntry` records:
 | `Id` | GUID-based primary key |
 | `Action` | `AuditAction` enum — `Create`, `Update`, `SoftDelete`, `Delete`, `Restore` |
 | `AuditDate` | UTC timestamp of when the action occurred |
-| `UserId` | The user who performed the action |
-| `UserName` | The user's display name |
+| `UserId` | Context-level user — the ambient `IUserInfo.UserId` the saving context resolved, or `"<NONE>"` when it has no identity |
+| `UserName` | Display name of the context-level user |
+| `ActionUserId` | The id the repository stamped on the entity for this action (`CreatedById`/`LastModifiedById`/`DeletedById`/`RestoredById`); `null` when nothing was stamped |
+| `SourceApplication` | Name of the application that wrote the entry (from `AddCore(applicationName)`); `null` if unset |
+| `IsActionIdPreferred` | `true` when `ActionUserId` is the more accurate actor and differs from `UserId` |
 | `TableName` | The database table affected |
 | `EntityKey` | JSON-serialised primary key of the affected entity |
 | `ActionData` | JSON-serialised change data |
+
+### Context user vs action user
+
+Each entry records **two** actors, captured at different layers:
+
+- **`UserId` / `UserName`** — the *context-level* user. `DataDbContext` resolves the ambient `IUserInfo` from the application service provider when it saves, so this is the authenticated user if one is available, or `"<NONE>"` if the context has no identity.
+- **`ActionUserId`** — the *operation-level* actor. This is the id the repository/manager layer stamped onto the entity itself for this action (`CreatedById` on create, `LastModifiedById` on update, `DeletedById` on soft-delete, `RestoredById` on restore). It reflects any explicit `userId` override passed to the repository, and is populated even when the entity was written through a context with no identity.
+
+`ActionUserId` is `null` for entities that don't extend `AuditModel`/`LogModel`, and for hard deletes (there is no stamped field to read).
+
+**Why two?** They can legitimately diverge — for example when the context has no identity but the repository stamped a real user, or when an explicit `userId` (a background job, an admin acting on behalf of someone, `System__ID`) was passed to the write. `IsActionIdPreferred` flags exactly this case: it is `true` when `ActionUserId` holds a usable id (populated, and not `"<NONE>"`) that differs from `UserId`, telling a reader that `ActionUserId` is the more accurate actor. When it is `false`, `UserId` is authoritative.
+
+**Nuance:** `ActionUserId` stores an id only — there is no action username. When `IsActionIdPreferred` is `true`, resolve the display name yourself from that id against your user store; `UserName` always reflects the context-level user.
+
+### Distinguishing applications
+
+When more than one application writes to the same database, set each application's name so its entries are attributable:
+
+```csharp
+builder.Services.AddCore<AppDbContext>(applicationName: "AdminPortal");
+```
+
+Every entry that application writes carries `SourceApplication = "AdminPortal"`. A reader can then tell which application produced a record — and therefore whether its `UserId`/`ActionUserId` resolve against that application's user store rather than coincidentally matching an unrelated user with the same id. Applications that don't set a name write `SourceApplication` as `null`. See [Setup](Setup.md#addcore--service-registration) for the parameter.
+
+### Searching the trail with QueryAuditEntries
+
+`IRepositoryManager.QueryAuditEntries` builds a composable, untracked query over the audit trail. Because it extends the manager, you choose the database: the default context, or a managed one via `For<TContext>()`.
+
+```csharp
+public class AuditSearchService(IRepositoryManager repositories)
+{
+    // A user's activity across the default database, newest first, paginated
+    public async Task<PagedList<AuditEntry>> ForUserAsync(string userId, int page)
+    {
+        var query = repositories.QueryAuditEntries(
+            new AuditEntryExtensions.AuditEntryTrailSearch(KeyIsUserId: true, SearchKey: userId),
+            search: null,
+            action: null,
+            appName: null);
+
+        return await query
+            .OrderByDescending(a => a.AuditDate)
+            .ToPagedListAsync(page, pageSize: 25);
+    }
+
+    // Hard deletes against the Products table in a managed database, filtered by application
+    public async Task<List<AuditEntry>> ProductDeletionsAsync()
+    {
+        var query = repositories.For<PortfolioDbContext>().QueryAuditEntries(
+            new AuditEntryExtensions.AuditEntryTrailSearch(KeyIsUserId: false, SearchKey: "Products"),
+            search: null,
+            action: AuditAction.Delete,
+            appName: "AdminPortal");
+
+        return await query.OrderByDescending(a => a.AuditDate).ToListAsync();
+    }
+}
+```
+
+The search has one primary axis, set by `AuditEntryTrailSearch`:
+
+- **By user** (`KeyIsUserId: true`) — matches the **effective actor**: entries where `IsActionIdPreferred` is `true` match on `ActionUserId`, otherwise on `UserId`. The optional `search` term then filters on `TableName`/`EntityKey`.
+- **By table** (`KeyIsUserId: false`) — matches `TableName`. The optional `search` term filters on the effective actor id, `UserName`, and `EntityKey`.
+
+`action` and `appName` narrow the results further when supplied. The method returns an unordered `IQueryable<AuditEntry>` — apply your own `OrderBy` and pagination.
+
+**Nuance:** Because the by-user axis matches the *effective* actor, an entry where the searched user was the context user but an override was preferred (so `IsActionIdPreferred` is `true` and `ActionUserId` differs) is **not** returned for that user — it is attributed to the override actor instead.
 
 ### Reading ActionData
 
@@ -575,15 +715,15 @@ Implementations should contain only the job's work. Looping, error handling, and
 
 #### AuditCleanupJob
 
-Deletes audit entries older than the configured retention period. When `RetentionRecordsPerTable` is enabled (the default), the job groups audit entries by table name and ensures each table retains at least `MinimumRetentionRecords` entries. When disabled, the minimum is applied globally across all tables. Processes in configurable chunks to limit the blast radius of each execution.
+`AuditCleanupJob<TContext>` deletes audit entries in `TContext`'s database older than the configured retention period. When `RetentionRecordsPerTable` is enabled (the default), the job groups audit entries by table name and ensures each table retains at least `MinimumRetentionRecords` entries. When disabled, the minimum is applied globally across all tables. Processes in configurable chunks to limit the blast radius of each execution. A non-generic `AuditCleanupJob` is also provided that targets your default context.
 
 #### SoftDeleteCleanupJob
 
-Hard-deletes soft-deleted entities that have been in the "deleted" state longer than the configured retention period. Automatically discovers all entity types in the `DbContext` model that extend `AuditModel` or have a `bool IsDeleted` property. For `AuditModel` entities, the job filters by `DeletedUtc` directly in the database query. For non-`AuditModel` entities with an `IsDeleted` property, it loads all records and filters in memory (EF Core cannot translate reflection-based property access). Respects the blacklist to skip specific entity types.
+`SoftDeleteCleanupJob<TContext>` hard-deletes soft-deleted entities in `TContext` that have been in the "deleted" state longer than the configured retention period. Automatically discovers all entity types in the context model that extend `AuditModel` or have a `bool IsDeleted` property. For `AuditModel` entities, the job filters by `DeletedUtc` directly in the database query. For non-`AuditModel` entities with an `IsDeleted` property, it builds an expression tree so EF Core translates the filter to SQL. Respects the blacklist to skip specific entity types. A non-generic `SoftDeleteCleanupJob` is also provided that targets your default context.
 
 See [Setup — ConfigureCoreBackgroundJobs](Setup.md#configurecorebackgroundjobs--background-job-options) for all configuration options and defaults.
 
-**Nuance:** `ConfigureCoreBackgroundJobs` only configures the options — it does not register the jobs themselves. The consuming application must register `AuditCleanupJob` and/or `SoftDeleteCleanupJob` with JC.BackgroundJobs (or its own hosting infrastructure) for them to execute.
+**Nuance:** `ConfigureCoreBackgroundJobs` only configures the options — it does not register the jobs themselves. The consuming application must register the jobs with JC.BackgroundJobs (or its own hosting infrastructure) for them to execute — the non-generic form for your default context, or a closed generic form (e.g. `AuditCleanupJob<AppDbContext>`) for a managed context.
 
 ## DateTime extensions
 
@@ -653,12 +793,105 @@ The suffix is appended after `maxLength` characters, so the total returned lengt
 
 Lowercases, replaces non-alphanumeric characters with hyphens, collapses consecutive hyphens, and trims leading/trailing hyphens.
 
+Because the split happens on non-alphanumeric characters, PascalCase input has no word boundaries to break on and collapses into a single word. Pass `normaliseToDisplayName: true` — or use the `ToNormalisedSlug()` alias — to insert those word breaks first:
+
+```csharp
+"MyText".ToSlug();            // "mytext"
+"MyText".ToSlug(true);        // "my-text"
+"MyText".ToNormalisedSlug();  // "my-text"
+
+"CompletedSuccessfully".ToNormalisedSlug(); // "completed-successfully"
+"XMLParser".ToNormalisedSlug();             // "xml-parser"
+```
+
+This is useful for turning enum member names or type names into route segments. Input that already contains spaces or underscores produces the same result either way, since those characters are already treated as separators:
+
+```csharp
+"PENDING_APPROVAL".ToSlug();            // "pending-approval"
+"PENDING_APPROVAL".ToNormalisedSlug();  // "pending-approval"
+```
+
+Digits are left attached when slugifying, so `"Version2".ToNormalisedSlug()` gives "version2" rather than "version-2". Slugs are usually persisted in URLs, so the display name normaliser's [digit splitting](#digits) is deliberately not applied here.
+
 ### Title case
 
 ```csharp
 "hello world".ToTitleCase();                           // "Hello World"
 "the quick brown fox".ToTitleCase(new CultureInfo("en-GB")); // "The Quick Brown Fox"
 ```
+
+### Display name
+
+Turns an identifier-style string into human-readable text — the same normaliser used by [`ToDisplayName()` on enums](#display-name-1):
+
+```csharp
+"MyText".ToDisplayName();           // "My Text"
+"InProgress".ToDisplayName();       // "In Progress"
+"user_first_name".ToDisplayName();  // "User First Name"
+"PENDING_APPROVAL".ToDisplayName(); // "Pending Approval"
+```
+
+Underscores, hyphens, full stops and whitespace all separate words. Runs of them collapse to a single space and any at either end are dropped, so untidy input still comes out clean:
+
+```csharp
+"my-text".ToDisplayName();          // "My Text"
+"first.name".ToDisplayName();       // "First Name"
+"user-first_name".ToDisplayName();  // "User First Name"
+"  spaced__out_ ".ToDisplayName();  // "Spaced Out"
+```
+
+Punctuation outside that set is left where it is, so a flags enum's `"Read, Write"` keeps its comma.
+
+#### Acronyms
+
+Casing is only flattened when the input contains no lowercase letter at all. Mixed-case input keeps its inner casing, so acronyms survive:
+
+```csharp
+"XMLParser".ToDisplayName();       // "XML Parser"
+"HTTPSConnection".ToDisplayName(); // "HTTPS Connection"
+"UserID".ToDisplayName();          // "User ID"
+"PDF Export".ToDisplayName();      // "PDF Export"
+"Order ID".ToDisplayName();        // "Order ID"
+```
+
+An unbroken uppercase run carries no word boundary to split on, so it cannot be recovered — `"XMLEXPORT"` gives "Xmlexport".
+
+#### Reference codes
+
+A hyphen or full stop flanked on both sides by a digit or a capital belongs to the token around it rather than separating words. That token is then carried across verbatim, which keeps versions, dates and reference codes intact:
+
+```csharp
+"26.4".ToDisplayName();             // "26.4"
+"BT.23.9".ToDisplayName();          // "BT.23.9"
+"2024-01-15".ToDisplayName();       // "2024-01-15"
+"UTF-8".ToDisplayName();            // "UTF-8"
+"X-Ray".ToDisplayName();            // "X-Ray"
+"referenceBT.23.9".ToDisplayName(); // "Reference BT.23.9"
+"Version1.2Beta".ToDisplayName();   // "Version 1.2 Beta"
+```
+
+A lowercase letter on either side makes the character an ordinary separator again, which is why `"my-text"` and `"first.name"` still split. The rule keys on capitals rather than on words, so an all-caps pair such as `"PENDING-APPROVAL"` or `"CONFIG.VALUE"` is read as a code and preserved too — write those as `"Pending-Approval"` or `"PENDING_APPROVAL"` if you want them split.
+
+#### Digits
+
+By default a digit next to a letter starts a new word. Pass `splitDigits: false` to leave digits attached to the word they follow:
+
+```csharp
+"Address1".ToDisplayName();       // "Address 1"
+"Version2Point0".ToDisplayName(); // "Version 2 Point 0"
+"UTF8Encoding".ToDisplayName();   // "UTF 8 Encoding"
+
+"Address1".ToDisplayName(splitDigits: false);     // "Address1"
+"UTF8Encoding".ToDisplayName(splitDigits: false); // "UTF8 Encoding"
+```
+
+Adjacent digits stay together either way, so `"Base64Encode"` gives "Base 64 Encode" rather than "Base 6 4 Encode".
+
+#### Limits
+
+This is for identifiers, not prose — every word is capitalised, so `"order of operations"` becomes "Order Of Operations". Use `ToTitleCase()` when the input is already readable text.
+
+Word boundaries come from casing alone, so a lowercase prefix on an acronym cannot be detected and `"iOS App"` gives "I OS App". Use a `[Description]` attribute on the enum member where the exact text matters.
 
 ### Mask
 
@@ -674,7 +907,7 @@ Keeps the first `visibleChars` characters visible and replaces the rest with ast
 
 ### Display name
 
-Converts enum values to human-readable text, supporting PascalCase, SCREAMING_CASE, and acronym prefixes:
+Converts enum values to human-readable text, supporting PascalCase and SCREAMING_CASE and preserving acronyms:
 
 ```csharp
 public enum OrderStatus
@@ -686,14 +919,42 @@ public enum OrderStatus
     PENDING_APPROVAL       // SCREAMING_CASE
 }
 
-OrderStatus.PendingApproval.ToDisplayName();       // "Pending approval"
-OrderStatus.InProgress.ToDisplayName();             // "In progress"
-OrderStatus.CompletedSuccessfully.ToDisplayName(); // "Completed successfully"
-OrderStatus.XMLExport.ToDisplayName();              // "XML Export"
+OrderStatus.PendingApproval.ToDisplayName();       // "Pending Approval"
+OrderStatus.InProgress.ToDisplayName();            // "In Progress"
+OrderStatus.CompletedSuccessfully.ToDisplayName(); // "Completed Successfully"
+OrderStatus.XMLExport.ToDisplayName();             // "XML Export"
 OrderStatus.PENDING_APPROVAL.ToDisplayName();      // "Pending Approval"
 ```
 
-Handles PascalCase, SCREAMING_CASE (underscores become spaces), and acronyms (keeps consecutive uppercase letters together).
+Underscores become spaces, PascalCase word boundaries become spaces, and each word is capitalised. Members whose names contain no lowercase letter have their trailing letters lowercased, which is what turns `PENDING_APPROVAL` into "Pending Approval"; anything mixed-case keeps its inner casing, which is what lets `XMLExport` keep its acronym.
+
+A digit next to a letter starts a new word by default. Pass `splitDigits: false` to leave it attached:
+
+```csharp
+public enum ReportFormat
+{
+    Base64Encode,
+    Version2Point0
+}
+
+ReportFormat.Base64Encode.ToDisplayName();                     // "Base 64 Encode"
+ReportFormat.Version2Point0.ToDisplayName();                   // "Version 2 Point 0"
+ReportFormat.Version2Point0.ToDisplayName(splitDigits: false); // "Version2 Point0"
+```
+
+Where the normaliser cannot produce the text you need — an unbroken uppercase run such as `XMLEXPORT`, or a lowercase-prefixed acronym such as `iOSExport` — use a `[Description]` attribute instead:
+
+```csharp
+public enum ExportFormat
+{
+    [Description("XMLEXPORT (legacy)")]
+    XMLEXPORT
+}
+
+ExportFormat.XMLEXPORT.GetDescription(); // "XMLEXPORT (legacy)"
+```
+
+The full rule set, including how reference codes such as `BT.23.9` are handled, is covered under [`ToDisplayName()` on strings](#display-name).
 
 ### Description attribute
 
@@ -713,7 +974,7 @@ public enum PaymentMethod
 
 PaymentMethod.Card.GetDescription();         // "Credit or debit card"
 PaymentMethod.BankTransfer.GetDescription(); // "Bank transfer (BACS)"
-PaymentMethod.DirectDebit.GetDescription();  // "Direct debit" (falls back to ToDisplayName)
+PaymentMethod.DirectDebit.GetDescription();  // "Direct Debit" (falls back to ToDisplayName)
 ```
 
 ### Safe parsing
@@ -733,12 +994,39 @@ var empty = EnumExtensions.TryParse<OrderStatus>(null);
 
 ### Listing all options
 
+Returns every member of the enum as a `List<EnumOption>` — a `readonly record struct` holding the member's `Name` and integer `Value`:
+
 ```csharp
 var options = default(OrderStatus).GetAllOptions();
-// [(Name: "PendingApproval", Value: 0), (Name: "InProgress", Value: 1), ...]
+// EnumOption { Name = PendingApproval, Value = 0 }
+// EnumOption { Name = InProgress, Value = 1 }
+// EnumOption { Name = CompletedSuccessfully, Value = 2 }
+// EnumOption { Name = XMLExport, Value = 3 }
+// EnumOption { Name = PENDING_APPROVAL, Value = 4 }
+
+foreach (var option in options)
+    Console.WriteLine($"{option.Name} = {option.Value}");
+```
+
+Because it is a record struct, it deconstructs and compares by value:
+
+```csharp
+foreach (var (name, value) in options)
+    Console.WriteLine($"{name} = {value}");
 ```
 
 Useful for populating dropdowns or select lists. Call on `default(T)` since the instance value is ignored.
+
+`Name` is the raw member name, not display text — pipe it through [`ToDisplayName()`](#display-name) if you are rendering it:
+
+```csharp
+var items = default(OrderStatus).GetAllOptions()
+    .Select(o => (Text: o.Name.ToDisplayName(), Value: o.Value))
+    .ToList();
+// ("Pending Approval", 0), ("In Progress", 1), ("Completed Successfully", 2), ...
+```
+
+If you are building `<select>` options in an ASP.NET Core app, `DropdownHelper.FromEnum<T>()` in JC.Web does this for you and applies `ToDisplayName` already.
 
 ## Helpers
 
@@ -807,4 +1095,4 @@ var consts = ConstHelper.GetAllConsts<AppRoles>();
 
 Finds `const` fields at all access levels (public, private, protected) including inherited fields. Excludes `static readonly` fields — only true compile-time constants.
 
-This is used internally by JC.Identity's role seeding, but is available for any scenario where you need to discover constants on a type at runtime.
+Nothing in the suite consumes this — it exists for applications that need to discover constants on a type at runtime. JC.Identity's role seeding looks similar but does not use it: `SystemRoles.GetAllRoles<T>()` reflects separately, over public constants only, and pairs each with its `{Name}Desc` partner.

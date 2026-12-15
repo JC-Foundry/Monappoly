@@ -30,7 +30,7 @@ public class DailyStatsJob : IBackgroundJob
         var dayEnd = today;
 
         var total = await _context.Users.CountAsync(cancellationToken);
-        var newUsers = await _context.Users.CountAsync(u => u.RegisteredUtc >= day && u.RegisteredUtc < dayEnd, cancellationToken);
+        var newUsers = await _context.Users.CountAsync(u => u.RegistrationUtc >= day && u.RegistrationUtc < dayEnd, cancellationToken);
         var logins = await _context.Users.CountAsync(u => u.LastLoginUtc >= day && u.LastLoginUtc < dayEnd, cancellationToken);
         var dau = await _context.Users.CountAsync(u => u.LastActiveUtc >= day && u.LastActiveUtc < dayEnd, cancellationToken);
         var wau = await _context.Users.CountAsync(u => u.LastActiveUtc >= day.AddDays(-6) && u.LastActiveUtc < dayEnd, cancellationToken);

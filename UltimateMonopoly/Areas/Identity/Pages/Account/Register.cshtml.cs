@@ -135,10 +135,10 @@ namespace UltimateMonopoly.Areas.Identity.Pages.Account
             ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
             
             Input.Username = Input.Username.Trim().ToLowerInvariant();
-            var profanityResult = await _profanityService.Check(Input.Username);
+            // Reserved name or profanity (Safe) blocks; ProfanityService logs the match.
+            var profanityResult = await _profanityService.CheckUsername(Input.Username);
             if(profanityResult.IsProfane)
             {
-                _logger.LogWarning("User tried to register with username '{Username}'", Input.Username);
                 // Model-level (string.Empty) so it renders in the page's error alert, not the field span —
                 // jQuery-unobtrusive clears server-only field errors the moment the user interacts.
                 ModelState.AddModelError(string.Empty,

@@ -2,12 +2,12 @@ using Hangfire;
 using JC.Communication.Email.Models;
 using JC.Communication.Email.Models.Options;
 using JC.Communication.Extensions;
-using JC.Communication.Notifications.Models.Options;
 using JC.Communication.Web.Extensions;
 using JC.Core.Extensions;
 using JC.Github.Extensions;
 using JC.Identity.Authentication;
 using JC.Identity.Extensions;
+using JC.Identity.Shared.Models;
 using JC.MySql;
 using JC.SqlServer.Hangfire;
 using JC.Web.Extensions;
@@ -94,6 +94,20 @@ builder.Services.AddIdentity<AppUser, AppRole, AppDbContext>(
     configureMiddleware: options =>
     {
         options.Default.AccessDeniedRoute = "/Identity/Account/Disabled";
+
+        // Staff (the AdminArea roles) must enrol an authenticator before using the app. Read from the role
+        // claims, so no DB hit per request. A set carries its own routes, so the Disabled page is repeated
+        // here; the enrolment page itself is loop-guarded by the rules. Caveat: "remember this browser"
+        // skips the 2FA challenge at sign-in, which the rules can't see (they check enrolment only).
+        options.RuleSets.Add(new IdentityRuleSet
+        {
+            Name = "staff-2fa",
+            Condition = ctx => ctx.User.IsInRole(SystemRoles.Admin)
+                               || ctx.User.IsInRole(SystemRoles.SystemAdmin)
+                               || ctx.User.IsInRole(AppRoles.GithubManager),
+            EnforceTwoFactor = true,
+            AccessDeniedRoute = "/Identity/Account/Disabled"
+        });
     });
 
 // Identity password policy + email confirmation. Configured after AddIdentity so these override the
@@ -201,9 +215,8 @@ builder.Services.ConfigureMessagingBackgroundJobs(options =>
 builder.Services.AddNotifications<AppDbContext>();
 // Notification type icons/colours (bell + admin log). Runs after AddWebDefaults, so its Bootstrap UI choice stands.
 builder.Services.AddCommunicationWeb();
-// Notification-log retention — keep 6 months. (No dedicated Configure extension ships for this one, so
-// the options are set through the standard Options pipeline the job reads via IOptions<>.)
-builder.Services.Configure<NotificationBackgroundJobOptions>(options =>
+// Notification-log retention — keep 6 months.
+builder.Services.ConfigureNotificationBackgroundJobs(options =>
 {
     options.EnableNotificationLogCleanupJob = true;
     options.NotificationLogRetentionMonths = 6;
@@ -211,6 +224,30 @@ builder.Services.Configure<NotificationBackgroundJobOptions>(options =>
 
 //Background Jobs — Hangfire
 builder.Services.AddHangfireSqlServer(builder.Configuration);
+
+// SEO — sitemap, robots.txt and <head> meta. Everything resolves against the canonical public origin
+// (Routes:WebUrl), never the request host, so production, aliases, staging and localhost all emit the same
+// public URLs. Route discovery is OFF: it ignores authorisation, and with the global auth fallback almost every
+// page is private — so the sitemap is an explicit allow-list of the public content pages instead.
+var webUrl = (builder.Configuration["Routes:WebUrl"] ?? "https://www.monappoly.com/").TrimEnd('/');
+builder.Services.AddSeo(builder.Configuration,
+    sitemap: options =>
+    {
+        options.BaseUrl = webUrl;
+        options.DiscoverRoutes = false;
+        options.Add("/").Add("/Rules").Add("/Guides").Add("/Privacy").Add("/Terms");
+    },
+    robots: options =>
+    {
+        // Private areas and infrastructure. Everything else private redirects to login under /Identity.
+        options.Disallow("*", "/Admin", "/Identity", "/Game", "/Social", "/hangfire", "/hubs", "/api");
+    },
+    meta: options =>
+    {
+        options.SiteName = RuleDictionary.GameName;
+        options.TitleSuffixSeparator = " - ";
+        options.BaseUrl = webUrl;
+    });
 
 builder.Services.AddServices();
 builder.Services.AddAdminServices();
@@ -230,6 +267,11 @@ app.UseStatusCodePagesWithReExecute("/Error/{0}");
 
 // Middleware
 app.UseStaticFiles();
+
+// /sitemap.xml + /robots.txt. Before UseIdentity so the global auth fallback can't redirect crawlers to login,
+// and before UseWebDefaults (bot filter) per JC.Web — even though the bot filter is currently disabled.
+app.UseSeo();
+
 app.UseIdentity();
 
 // Propagate admin-driven role/account changes to the affected user's own live session — runs after
@@ -259,27 +301,6 @@ await app.Services.MigrateDatabaseAsync<AppDbContext>();
 
 // Seed admin and roles
 await app.ConfigureAdminAndRolesAsync<AppUser, AppRole, AppRoles>();
-
-// XML sitemap — only the publicly crawlable content pages (everything else is behind global auth).
-// Emits the configured canonical origin (Routes:WebUrl, the same value the pages use for their
-// <link rel="canonical">) rather than the request host, so the <loc>s are always the canonical public
-// URLs regardless of which host (production, .co.uk alias, staging, localhost, tunnel) reached the
-// endpoint. Loc values are XML-escaped defensively. AllowAnonymous so the global "require
-// authenticated user" fallback doesn't gate it.
-app.MapGet("/sitemap.xml", (IConfiguration config) =>
-{
-    var baseUrl = (config["Routes:WebUrl"] ?? "https://www.monappoly.com/").TrimEnd('/');
-    string[] paths = ["/", "/Rules", "/Guides", "/Privacy", "/Terms"];
-
-    var sb = new System.Text.StringBuilder();
-    sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-    sb.AppendLine("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">");
-    foreach (var path in paths)
-        sb.AppendLine($"  <url><loc>{System.Security.SecurityElement.Escape($"{baseUrl}{path}")}</loc></url>");
-    sb.AppendLine("</urlset>");
-
-    return Results.Content(sb.ToString(), "application/xml");
-}).AllowAnonymous();
 
 // Short routes for Identity pages
 app.MapGet("/login", () => Results.Redirect("/Identity/Account/Login"));
@@ -323,7 +344,11 @@ async Task SetupDefaults()
     await boardCache.GetDefaultBoard();
     await cardCache.GetCards();
     await blockedWordImport.SeedFromFileAsync();
-    
+
+    // Warm JC.Content moderation: the term list is seeded on first resolve and the matcher index is built on
+    // the first Analyse, so do both here rather than on the first user's register / message / report.
+    scope.ServiceProvider.GetRequiredService<JC.Content.Moderation.Services.ProfanityModerator>().Analyse("warm-up");
+
     var taxService = scope.ServiceProvider.GetRequiredService<ITurnTaxService>();
     await taxService.Import();
 

@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.WebUtilities;
 using UltimateMonopoly.Data;
+using UltimateMonopoly.Enums;
 using UltimateMonopoly.Services;
 
 namespace UltimateMonopoly.Areas.Identity.Pages.Account.Manage;
@@ -100,14 +101,11 @@ public class IndexModel : PageModel
         if (user == null)
             return NotFound($"Unable to load user with ID '{_userManager.GetUserId(User)}'.");
 
-        // Profanity gate on the display name (B1) — generic message; the matched term goes to the audit/log,
-        // never the user-facing string.
-        if (!string.IsNullOrWhiteSpace(Input.DisplayName))
-        {
-            var profanity = await _profanityService.Check(Input.DisplayName);
-            if (profanity.IsProfane)
-                ModelState.AddModelError("Input.DisplayName", "This display name isn't allowed. Please choose another.");
-        }
+        // Reserved names (impersonation) block, with a generic message — the matched term goes to the log, never
+        // the user-facing string. Profanity doesn't block: it's masked below (B1).
+        if (!string.IsNullOrWhiteSpace(Input.DisplayName)
+            && await _profanityService.FindReservedName(Input.DisplayName, ProfanityCheckContext.DisplayName) != null)
+            ModelState.AddModelError("Input.DisplayName", "This display name isn't allowed. Please choose another.");
 
         if (!ModelState.IsValid)
         {
@@ -116,7 +114,9 @@ public class IndexModel : PageModel
         }
 
         // Display name — collisions allowed (not unique); blank clears it back to the username fallback.
-        var newDisplayName = string.IsNullOrWhiteSpace(Input.DisplayName) ? null : Input.DisplayName.Trim();
+        var newDisplayName = string.IsNullOrWhiteSpace(Input.DisplayName)
+            ? null
+            : _profanityService.Mask(Input.DisplayName, ProfanityCheckContext.DisplayName);
         if (user.DisplayName != newDisplayName)
         {
             user.DisplayName = newDisplayName;

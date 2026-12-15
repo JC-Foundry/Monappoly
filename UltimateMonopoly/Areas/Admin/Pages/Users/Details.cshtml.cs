@@ -6,6 +6,7 @@ using UltimateMonopoly.Areas.Admin.Models.ViewModels;
 using UltimateMonopoly.Areas.Admin.Models.ViewModels.Users;
 using UltimateMonopoly.Areas.Admin.Services;
 using UltimateMonopoly.Data;
+using UltimateMonopoly.Enums;
 using UltimateMonopoly.Services;
 
 namespace UltimateMonopoly.Areas.Admin.Pages.Users;
@@ -72,17 +73,18 @@ public class DetailsModel : PageModel
         if (user == null) return NotFound();
         User = user;
 
-        // Same profanity gate as the user's own Manage page — generic message; the term goes to the log, not the UI.
+        // Same gate as the user's own Manage page: reserved names block (generic message; the term goes to the log),
+        // profanity is masked. A SystemAdmin bypasses both — unchanged from before.
+        var newDisplayName = DisplayName;
         if (!string.IsNullOrWhiteSpace(DisplayName) && !_userInfo.IsInRole(SystemRoles.SystemAdmin))
         {
-            //No profanity check if user is SystemAdmin
-            var profanity = await _profanity.Check(DisplayName);
-            if (profanity.IsProfane)
+            if (await _profanity.FindReservedName(DisplayName, ProfanityCheckContext.DisplayName) != null)
                 ModelState.AddModelError(nameof(DisplayName), "This display name isn't allowed. Please choose another.");
+            newDisplayName = _profanity.Mask(DisplayName, ProfanityCheckContext.DisplayName);
         }
         if (!ModelState.IsValid) return Page();
 
-        await _users.ChangeDisplayName(UserId, DisplayName);
+        await _users.ChangeDisplayName(UserId, newDisplayName);
         TempData["Success"] = "Display name updated.";
         return RedirectToPage(new { userId = UserId });
     }

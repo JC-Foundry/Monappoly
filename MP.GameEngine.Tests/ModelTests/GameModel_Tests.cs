@@ -78,12 +78,12 @@ public class GameModel_Tests
             Properties =
             [
                 // A — Brown set (1, 3)
-                Prop("Old Kent Road", 1, A, PropertyState.Owned, StreetRuleQualifier.NeverBuiltOn),
-                Prop("Whitechapel Road", 3, A, PropertyState.Owned, StreetRuleQualifier.NeverBuiltOn),
+                Prop("Old Kent Road", 1, A, PropertyState.Owned, StreetRuleQualifier.Qualified),
+                Prop("Whitechapel Road", 3, A, PropertyState.Owned, StreetRuleQualifier.Qualified),
                 // A — Blue set (6, 8, 9), street partner of Brown
-                Prop("The Angel Islington", 6, A, PropertyState.Owned, StreetRuleQualifier.NeverBuiltOn),
+                Prop("The Angel Islington", 6, A, PropertyState.Owned, StreetRuleQualifier.Qualified),
                 Prop("Euston Road", 8, A, PropertyState.Owned, StreetRuleQualifier.Qualified),
-                Prop("Pentonville Road", 9, A, PropertyState.Owned, StreetRuleQualifier.NeverBuiltOn),
+                Prop("Pentonville Road", 9, A, PropertyState.Owned, StreetRuleQualifier.Qualified),
                 // A — a station, and DarkBlue mortgaged + reserved
                 Prop("Kings Cross Station", 5, A, PropertyState.Owned, StreetRuleQualifier.NeverBuiltOn),
                 Prop("Park Lane", 37, A, PropertyState.Mortgaged, StreetRuleQualifier.NeverBuiltOn),
@@ -101,13 +101,13 @@ public class GameModel_Tests
                 Prop("Electric Company", 12, B, PropertyState.Owned, StreetRuleQualifier.NeverBuiltOn),
 
                 // D — Pink set (11, 13, 14) with one mortgaged
-                Prop("Pall Mall", 11, D, PropertyState.Owned, StreetRuleQualifier.NeverBuiltOn),
-                Prop("Whitehall", 13, D, PropertyState.Owned, StreetRuleQualifier.NeverBuiltOn),
-                Prop("Northumberland Avenue", 14, D, PropertyState.Mortgaged, StreetRuleQualifier.NeverBuiltOn),
+                Prop("Pall Mall", 11, D, PropertyState.Owned, StreetRuleQualifier.Qualified),
+                Prop("Whitehall", 13, D, PropertyState.Owned, StreetRuleQualifier.Qualified),
+                Prop("Northumberland Avenue", 14, D, PropertyState.Mortgaged, StreetRuleQualifier.Qualified),
                 // D — Orange set (16, 18, 19), street partner of Pink
-                Prop("Bow Street", 16, D, PropertyState.Owned, StreetRuleQualifier.NeverBuiltOn),
-                Prop("Marlborough Street", 18, D, PropertyState.Owned, StreetRuleQualifier.NeverBuiltOn),
-                Prop("Vine Street", 19, D, PropertyState.Owned, StreetRuleQualifier.NeverBuiltOn),
+                Prop("Bow Street", 16, D, PropertyState.Owned, StreetRuleQualifier.Qualified),
+                Prop("Marlborough Street", 18, D, PropertyState.Owned, StreetRuleQualifier.Qualified),
+                Prop("Vine Street", 19, D, PropertyState.Owned, StreetRuleQualifier.Qualified),
 
                 // Unowned / Free Parking (Green set)
                 Prop("Regent Street", 31, null, PropertyState.NotOwned),

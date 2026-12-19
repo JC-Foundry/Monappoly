@@ -1,4 +1,5 @@
 using MP.GameEngine.Abstractions;
+using MP.GameEngine.Abstractions.Cards;
 using MP.GameEngine.Enums;
 using MP.GameEngine.Enums.Games;
 using MP.GameEngine.Enums.Players;
@@ -7,6 +8,7 @@ using MP.GameEngine.Helpers;
 using MP.GameEngine.Helpers.RuleSet;
 using MP.GameEngine.Models;
 using MP.GameEngine.Models.Boards;
+using MP.GameEngine.Models.Deals;
 using MP.GameEngine.Models.DTOs;
 using MP.GameEngine.Models.EventReceipts;
 using MP.GameEngine.Models.Imports;
@@ -14,8 +16,11 @@ using MP.GameEngine.Models.Prompts;
 using MP.GameEngine.Models.Prompts.PromptTypes;
 using MP.GameEngine.Models.Prompts.PromptTypes.Responses;
 using MP.GameEngine.Models.Snapshot;
+using MP.GameEngine.Models.Snapshot.Cards;
 using MP.GameEngine.Services;
+using MP.GameEngine.Services.Cards;
 using MP.GameEngine.Services.Framework;
+using MP.GameEngine.Services.SubSystems;
 
 // ReSharper disable InconsistentNaming
 namespace MP.GameEngine.Tests.ServiceTests;
@@ -77,15 +82,19 @@ public class TransactionService_Tests
         public void GameCancelled(string gameId) { }
     }
     
-    private sealed class NoOpShortfallService : IShortfallService
+    /// <summary>No cards are in play in these tests.</summary>
+    private sealed class EmptyCardCacheService : ICardCacheService
     {
-        public Task<ShortfallOutcome> ResolveShortfall(Services.Framework.GameEngine engine,
-            PlayerModel player,
-            uint amountOwed,
-            string? owedToPlayerId,
-            ushort? counterpartyPropertyIndex,
-            CancellationToken ct)
-            => Task.FromResult(ShortfallOutcome.DebtSettled);
+        public Task<List<CardModel>> GetCards() => Task.FromResult(new List<CardModel>());
+        public Task<CardModel?> GetCard(string cardId) => Task.FromResult<CardModel?>(null);
+    }
+
+    /// <summary>These tests never play a game to completion.</summary>
+    private sealed class NoOpGameCompletionService : IGameCompletionService
+    {
+        public Task DeclareWinner(Services.Framework.GameEngine engine) => Task.CompletedTask;
+        public Task DrawGame(Services.Framework.GameEngine engine) => Task.CompletedTask;
+        public Task<bool> TryDrawGameByAdmin(Services.Framework.GameEngine engine, bool isAdmin = false) => Task.FromResult(false);
     }
 
     // ─── Fixtures ───────────────────────────────────────────────────────
@@ -174,7 +183,24 @@ public class TransactionService_Tests
     }
 
     private static Services.Framework.GameEngine CreateEngine(GameCacheModel cache)
-        => new(cache, new NoOpSnapshotService(), new NoOpNotifier(), new NoOpShortfallService(), null);
+        => new(cache, new NoOpSnapshotService(), new NoOpNotifier(), CreateShortfallService(), null);
+
+    /// <summary>The real service, so the shortfall tests cover the prompt and its settlement paths.</summary>
+    private static ShortfallService CreateShortfallService()
+    {
+        var cards = new EmptyCardCacheService();
+        var transactions = CreateService();
+        var transfers = new PropertyTransferService();
+        var properties = new PropertyService(new AuctionService(transactions), transactions, transfers,
+            new CardTriggerService(cards));
+
+        return new ShortfallService(
+            new PropertyCommandService(properties, transactions),
+            new BuildingService(properties, transactions),
+            new LoanService(transactions),
+            new DealService(transactions, transfers, properties),
+            new BankruptcyService(new NoOpGameCompletionService(), transactions, transfers, properties, cards));
+    }
 
     private static TransactionService CreateService() => new();
 
@@ -198,6 +224,23 @@ public class TransactionService_Tests
         }
         return cache.PendingPrompt.Prompt;
     }
+
+    /// <summary>Waits for a specific prompt type, for flows that open several in sequence.</summary>
+    private static async Task<TPrompt> WaitForPromptAsync<TPrompt>(GameCacheModel cache, int timeoutMs = 1000)
+        where TPrompt : Prompt
+    {
+        var waited = 0;
+        while (true)
+        {
+            if (cache.PendingPrompt?.Prompt is TPrompt prompt) return prompt;
+            if (waited >= timeoutMs) throw new TimeoutException($"Expected a {typeof(TPrompt).Name} to open but none did.");
+            await Task.Delay(5);
+            waited += 5;
+        }
+    }
+
+    private static void Submit(Services.Framework.GameEngine engine, GameCacheModel cache, string playerId, PromptResponse response)
+        => Assert.True(engine.PromptProvider.TrySubmit(playerId, cache.ConcurrencyStamp, response));
 
 
     // ════════════════════════════════════════════════════════════════════
@@ -279,7 +322,7 @@ public class TransactionService_Tests
     }
 
     [Fact]
-    public async Task PayMortgageFee_DebitsPlayer_SetsPropertyIndexOnReceipt()
+    public async Task PayMortgageFee_DebitsPlayer_AggregateFeeHasNoPropertyIndex()
     {
         var cache = CreateCache(players: [Player(P1, money: 500)]);
         var engine = CreateEngine(cache);
@@ -290,13 +333,13 @@ public class TransactionService_Tests
         Assert.Equal(494u, Money(cache, P1));
         var receipt = SingleReceipt(cache);
         Assert.Equal(FinancialReason.MortgageFee, receipt.Reason);
-        Assert.Equal(PropertyIndex, receipt.CounterpartyPropertyIndex);
+        Assert.Null(receipt.CounterpartyPropertyIndex);   // one aggregate fee across all mortgaged properties
     }
 
     [Fact]
     public async Task PurchaseProperty_Affordable_DebitsPlayer_ReceiptHasPropertyIndex()
     {
-        var cache = CreateCache(players: [Player(P1, money: 500)]);
+        var cache = CreateCache(players: [Player(P1, money: 500)], board: RentBoard());
         var engine = CreateEngine(cache);
         var txn = CreateService();
 
@@ -311,7 +354,7 @@ public class TransactionService_Tests
     [Fact]
     public async Task WinAuction_DebitsPlayer_ReasonAuction()
     {
-        var cache = CreateCache(players: [Player(P1, money: 500)]);
+        var cache = CreateCache(players: [Player(P1, money: 500)], board: RentBoard());
         var engine = CreateEngine(cache);
         var txn = CreateService();
 
@@ -324,7 +367,7 @@ public class TransactionService_Tests
     [Fact]
     public async Task PayForBuild_DebitsPlayer_ReasonBuild()
     {
-        var cache = CreateCache(players: [Player(P1, money: 500)]);
+        var cache = CreateCache(players: [Player(P1, money: 500)], board: RentBoard());
         var engine = CreateEngine(cache);
         var txn = CreateService();
 
@@ -337,7 +380,7 @@ public class TransactionService_Tests
     [Fact]
     public async Task PayToUnmortgage_DebitsPlayer_ReasonUnmortgage()
     {
-        var cache = CreateCache(players: [Player(P1, money: 500)]);
+        var cache = CreateCache(players: [Player(P1, money: 500)], board: RentBoard());
         var engine = CreateEngine(cache);
         var txn = CreateService();
 
@@ -413,7 +456,7 @@ public class TransactionService_Tests
     [Fact]
     public async Task ReceiveForSell_CreditsPlayer_PropertyIndexSet()
     {
-        var cache = CreateCache(players: [Player(P1, money: 500)]);
+        var cache = CreateCache(players: [Player(P1, money: 500)], board: RentBoard());
         var engine = CreateEngine(cache);
         var txn = CreateService();
 
@@ -428,7 +471,7 @@ public class TransactionService_Tests
     [Fact]
     public async Task ReceiveForMortgage_CreditsPlayer_ReasonMortgage()
     {
-        var cache = CreateCache(players: [Player(P1, money: 500)]);
+        var cache = CreateCache(players: [Player(P1, money: 500)], board: RentBoard());
         var engine = CreateEngine(cache);
         var txn = CreateService();
 
@@ -514,7 +557,7 @@ public class TransactionService_Tests
     }
 
     [Fact]
-    public async Task ProcessDealPayment_PositiveAmount_PlayerReceivesFromOther()
+    public async Task ProcessDealPayment_PositiveAmount_PlayerPaysOther()
     {
         var cache = CreateCache(players: [Player(P1, money: 500), Player(P2, orderId: 1, money: 500)]);
         var engine = CreateEngine(cache);
@@ -522,13 +565,13 @@ public class TransactionService_Tests
 
         await txn.ProcessDealPayment(engine, cache.Game.GetPlayer(P1)!, cache.Game.GetPlayer(P2)!, 120, CancellationToken.None);
 
-        Assert.Equal(620u, Money(cache, P1));
-        Assert.Equal(380u, Money(cache, P2));
+        Assert.Equal(380u, Money(cache, P1));
+        Assert.Equal(620u, Money(cache, P2));
         Assert.Equal(FinancialReason.Deal, Receipts(cache).First().Reason);
     }
 
     [Fact]
-    public async Task ProcessDealPayment_NegativeAmount_PlayerPaysOther()
+    public async Task ProcessDealPayment_NegativeAmount_PlayerReceivesFromOther()
     {
         var cache = CreateCache(players: [Player(P1, money: 500), Player(P2, orderId: 1, money: 500)]);
         var engine = CreateEngine(cache);
@@ -536,8 +579,8 @@ public class TransactionService_Tests
 
         await txn.ProcessDealPayment(engine, cache.Game.GetPlayer(P1)!, cache.Game.GetPlayer(P2)!, -120, CancellationToken.None);
 
-        Assert.Equal(380u, Money(cache, P1));
-        Assert.Equal(620u, Money(cache, P2));
+        Assert.Equal(620u, Money(cache, P1));
+        Assert.Equal(380u, Money(cache, P2));
     }
 
 
@@ -719,10 +762,24 @@ public class TransactionService_Tests
     //  Shortfall flow
     // ════════════════════════════════════════════════════════════════════
 
+    /// <summary>
+    /// P1 is short but it is P2's turn, and P3 keeps the game alive — so P1's
+    /// bankruptcy neither moves the turn on nor ends the game.
+    /// </summary>
+    private static GameCacheModel CreateShortfallCache()
+        => CreateCache(
+            currentPlayerId: P2,
+            players:
+            [
+                Player(P1, money: 50),
+                Player(P2, orderId: 1, money: 500),
+                Player(P3, orderId: 2, money: 500)
+            ]);
+
     [Fact]
     public async Task Debit_InsufficientFunds_ShortfallAllowed_OpensShortfallPromptWithComputedFields()
     {
-        var cache = CreateCache(players: [Player(P1, money: 50)]);
+        var cache = CreateShortfallCache();
         var engine = CreateEngine(cache);
         var txn = CreateService();
 
@@ -735,50 +792,70 @@ public class TransactionService_Tests
         Assert.Null(prompt.OwedToPlayerId);   // tax is owed to the pot, not a player
 
         // Resolve so the awaiting work doesn't dangle.
-        Assert.True(engine.PromptProvider.TrySubmit(P1, cache.ConcurrencyStamp,
-            new ShortfallResponse { PromptId = prompt.PromptId, Action = ShortfallAction.DeclareBankruptcy }));
+        await DeclareBankruptcy(engine, cache, prompt);
         await task;
     }
 
     [Fact]
     public async Task Debit_InsufficientFunds_DeclareBankruptcy_AbandonsTransaction()
     {
-        var cache = CreateCache(freeParking: 0, players: [Player(P1, money: 50)]);
+        var cache = CreateShortfallCache();
         var engine = CreateEngine(cache);
         var txn = CreateService();
+        var payer = cache.Game.GetPlayer(P1)!;   // GetPlayer excludes bankrupt players, so hold the reference
 
-        var task = txn.PayTax(engine, cache.Game.GetPlayer(P1)!, 200, CancellationToken.None);
-        var prompt = await WaitForPendingPromptAsync(cache);
-        engine.PromptProvider.TrySubmit(P1, cache.ConcurrencyStamp,
-            new ShortfallResponse { PromptId = prompt.PromptId, Action = ShortfallAction.DeclareBankruptcy });
+        var task = txn.PayTax(engine, payer, 200, CancellationToken.None);
+        await DeclareBankruptcy(engine, cache, await WaitForPromptAsync<ShortfallPrompt>(cache));
         await task;
 
-        Assert.Equal(50u, Money(cache, P1));          // never debited
+        Assert.True(payer.IsBankrupt);
+        Assert.Equal(50u, payer.Money);               // never debited
         Assert.Equal(0u, cache.Game.FreeParkingAmount);
-        Assert.Empty(Receipts(cache));                // settling/terminal receipts belong to the sub-service
+        Assert.Empty(Receipts(cache));
     }
 
     [Fact]
     public async Task Debit_InsufficientFunds_OwedToPlayer_ProposeDeal_AbandonsTransaction()
     {
-        var cache = CreateCache(players: [Player(P1, money: 50), Player(P2, orderId: 1, money: 500)]);
+        var cache = CreateShortfallCache();
         var engine = CreateEngine(cache);
         var txn = CreateService();
 
         var task = txn.PayCardCharge(engine, cache.Game.GetPlayer(P1)!, 200,
             TransactionCounterparty.Player, cache.Game.GetPlayer(P2)!, CancellationToken.None);
 
-        var prompt = Assert.IsType<ShortfallPrompt>(await WaitForPendingPromptAsync(cache));
-        Assert.Equal(P2, prompt.OwedToPlayerId);      // creditor known → ProposeDeal is valid
+        var shortfall = await WaitForPromptAsync<ShortfallPrompt>(cache);
+        Assert.Equal(P2, shortfall.OwedToPlayerId);   // creditor known → ProposeDeal is valid
+        Submit(engine, cache, P1, new ShortfallResponse { PromptId = shortfall.PromptId, Action = ShortfallAction.ProposeDeal });
 
-        engine.PromptProvider.TrySubmit(P1, cache.ConcurrencyStamp,
-            new ShortfallResponse { PromptId = prompt.PromptId, Action = ShortfallAction.ProposeDeal });
+        var build = await WaitForPromptAsync<BuildDealPrompt>(cache);
+        Submit(engine, cache, P1, new BuildDealResponse
+        {
+            PromptId = build.PromptId,
+            Contents = new DealContents { MoneyFromProposer = 30 }
+        });
+
+        var deal = await WaitForPromptAsync<DealPrompt>(cache);
+        Submit(engine, cache, P2, new DealResponse { PromptId = deal.PromptId, Accept = true });
+        await Acknowledge(engine, cache);
         await task;
 
         // The deal IS the settlement — the original card charge must not also apply.
-        Assert.Equal(50u, Money(cache, P1));
-        Assert.Equal(500u, Money(cache, P2));
-        Assert.Empty(Receipts(cache));
+        Assert.Equal(20u, Money(cache, P1));
+        Assert.Equal(530u, Money(cache, P2));
+        Assert.All(Receipts(cache), r => Assert.Equal(FinancialReason.Deal, r.Reason));
+    }
+
+    private static async Task DeclareBankruptcy(Services.Framework.GameEngine engine, GameCacheModel cache, ShortfallPrompt prompt)
+    {
+        Submit(engine, cache, P1, new ShortfallResponse { PromptId = prompt.PromptId, Action = ShortfallAction.DeclareBankruptcy });
+        await Acknowledge(engine, cache);
+    }
+
+    private static async Task Acknowledge(Services.Framework.GameEngine engine, GameCacheModel cache)
+    {
+        var prompt = await WaitForPromptAsync<AcknowledgePrompt>(cache);
+        Submit(engine, cache, P1, new AcknowledgeResponse { PromptId = prompt.PromptId });
     }
 
     [Fact]

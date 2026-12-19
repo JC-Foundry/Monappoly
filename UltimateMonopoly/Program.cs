@@ -29,6 +29,9 @@ using UltimateMonopoly.Services.Imports;
 
 var builder = WebApplication.CreateBuilder(args);
 
+if (Directory.Exists("/run/secrets"))
+    builder.Configuration.AddKeyPerFile("/run/secrets", optional: false);
+
 // Syncfusion license
 Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense(
     builder.Configuration["SYNCFUSION_KEY"]);
@@ -173,8 +176,8 @@ builder.Services.AddRateLimiting(options =>
 // Github
 builder.Services.AddGithub<AppDbContext>(builder.Configuration, options =>
 {
-    options.GithubRepoOwner = "johncraik";
-    options.GithubRepoName = "Ultimate-Monopoly";
+    options.GithubRepoOwner = "JC-Foundry";
+    options.GithubRepoName = "Monappoly";
 });
 
 // Communication — Email

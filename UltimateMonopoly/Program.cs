@@ -173,8 +173,8 @@ builder.Services.AddRateLimiting(options =>
 // Github
 builder.Services.AddGithub<AppDbContext>(builder.Configuration, options =>
 {
-    options.GithubRepoOwner = "johncraik";
-    options.GithubRepoName = "Ultimate-Monopoly";
+    options.GithubRepoOwner = "JC-Foundry";
+    options.GithubRepoName = "Monappoly";
 });
 
 // Communication — Email

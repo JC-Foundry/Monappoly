@@ -29,6 +29,9 @@ using UltimateMonopoly.Services.Imports;
 
 var builder = WebApplication.CreateBuilder(args);
 
+if (Directory.Exists("/run/secrets"))
+    builder.Configuration.AddKeyPerFile("/run/secrets", optional: false);
+
 // Syncfusion license
 Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense(
     builder.Configuration["SYNCFUSION_KEY"]);

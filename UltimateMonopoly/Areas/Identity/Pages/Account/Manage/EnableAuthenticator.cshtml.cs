@@ -9,7 +9,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Threading.Tasks;
-using JC.Identity.Helpers;
+using JC.Identity.Shared.Helpers;
 using JC.Web.UI.Helpers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -23,6 +23,7 @@ namespace UltimateMonopoly.Areas.Identity.Pages.Account.Manage
     public class EnableAuthenticatorModel : PageModel
     {
         private readonly UserManager<AppUser> _userManager;
+        private readonly SignInManager<AppUser> _signInManager;
         private readonly ILogger<EnableAuthenticatorModel> _logger;
         private readonly UrlEncoder _urlEncoder;
 
@@ -30,10 +31,12 @@ namespace UltimateMonopoly.Areas.Identity.Pages.Account.Manage
 
         public EnableAuthenticatorModel(
             UserManager<AppUser> userManager,
+            SignInManager<AppUser> signInManager,
             ILogger<EnableAuthenticatorModel> logger,
             UrlEncoder urlEncoder)
         {
             _userManager = userManager;
+            _signInManager = signInManager;
             _logger = logger;
             _urlEncoder = urlEncoder;
         }
@@ -134,6 +137,9 @@ namespace UltimateMonopoly.Areas.Identity.Pages.Account.Manage
             }
 
             await _userManager.SetTwoFactorEnabledAsync(user, true);
+            // Re-issue the cookie so IUserInfo.TwoFactorEnabled is true at once; otherwise the staff 2FA rule set
+            // reads the stale claim and bounces the user back here instead of showing their recovery codes.
+            await _signInManager.RefreshSignInAsync(user);
             var userId = await _userManager.GetUserIdAsync(user);
             _logger.LogInformation("User with ID '{UserId}' has enabled 2FA with an authenticator app.", userId);
 
@@ -163,7 +169,7 @@ namespace UltimateMonopoly.Areas.Identity.Pages.Account.Manage
 
             var helper = new IdentityHelper(_urlEncoder, AuthenticatorUriFormat);
             var email = await _userManager.GetEmailAsync(user);
-            (SharedKey, AuthenticatorUri) =
+            (AuthenticatorUri, SharedKey) =
                 helper.Generate2faKey(RuleDictionary.GameName, email ?? string.Empty, unformattedKey ?? string.Empty);
             
             QrCodeSvg = new QrCodeHelper(QrCodeFormat.Svg, pixelsPerModule: 5).GenerateQrCode(AuthenticatorUri);

@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- [.NET 9.0 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
+- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or later
 - An existing ASP.NET Core project with JC.Core registered
 - A GitHub repository and a [personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) with issue write permissions
 - See [Installation](../../README.md#installation) for how to add JC-Packages to your project
@@ -81,8 +81,6 @@ When called with no configure callback, `AddGithub` registers:
 | `BugReportService` | Scoped | Creates issues locally and on GitHub |
 | `GithubWebhookService` | Scoped | Processes incoming webhook events |
 | `IGithubDbContext` → `TContext` | Scoped | Your DbContext as the GitHub data context |
-| `IRepositoryContext<ReportedIssue>` | Scoped | Repository for reported issues |
-| `IRepositoryContext<IssueComment>` | Scoped | Repository for issue comments |
 
 Default option values:
 

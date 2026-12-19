@@ -1,7 +1,10 @@
-@using JC.Communication.Notifications.Helpers
 @using JC.Communication.Notifications.Services
+@using JC.Communication.Web.Framework
+@using JC.Communication.Web.Framework.Icons
 @using JC.Core.Extensions
 @inject NotificationCache NotificationCache
+@inject ICommunicationIconDictionary IconDictionary
+@inject ICommunicationFrameworkDictionary FrameworkDictionary
 @*
     Shared notification bell — the unread-notification dropdown reused by both the main navbar
     (_Navbar) and the admin top bar (_AdminTopBar). The data-* hooks are driven by notifications.js.
@@ -42,12 +45,15 @@
             {
                 foreach (var n in notifications)
                 {
-                    var icon = n.Style?.CustomIconClass ?? NotificationUIHelper.GetIconClass(n.Type);
-                    var colour = n.Style?.CustomColourClass ?? NotificationUIHelper.GetColourClass(n.Type);
+                    // Dictionary icons are full classes ("bi bi-x"); Custom() normalises a stored "bi-x" the same way.
+                    var icon = string.IsNullOrWhiteSpace(n.Style?.CustomIconClass)
+                        ? IconDictionary.Icons.Notification(n.Type)
+                        : IconDictionary.Icons.Custom(n.Style.CustomIconClass);
+                    var colour = n.Style?.CustomColourClass ?? FrameworkDictionary.NotificationTypes.Colour(n.Type);
                     var hasLink = !string.IsNullOrEmpty(n.UrlLink);
 
                     <div class="d-flex align-items-start gap-2 px-3 py-2 border-bottom" data-notification-id="@n.Id">
-                        <i class="bi @icon text-@colour fs-5 flex-shrink-0 mt-1"></i>
+                        <i class="@icon text-@colour fs-5 flex-shrink-0 mt-1"></i>
                         <div class="flex-grow-1 min-w-0">
                             @if (hasLink)
                             {

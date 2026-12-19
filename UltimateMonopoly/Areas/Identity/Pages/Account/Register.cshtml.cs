@@ -135,10 +135,10 @@ namespace UltimateMonopoly.Areas.Identity.Pages.Account
             ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
             
             Input.Username = Input.Username.Trim().ToLowerInvariant();
-            var profanityResult = await _profanityService.Check(Input.Username);
+            // Reserved name or profanity (Safe) blocks; ProfanityService logs the match.
+            var profanityResult = await _profanityService.CheckUsername(Input.Username);
             if(profanityResult.IsProfane)
             {
-                _logger.LogWarning("User tried to register with username '{Username}'", Input.Username);
                 // Model-level (string.Empty) so it renders in the page's error alert, not the field span —
                 // jQuery-unobtrusive clears server-only field errors the moment the user interacts.
                 ModelState.AddModelError(string.Empty,
@@ -158,7 +158,7 @@ namespace UltimateMonopoly.Areas.Identity.Pages.Account
                 var user = CreateUser();
                 // Stamp registration time (powers the dashboard registration-trend / cohort metrics). LastLoginUtc
                 // is deliberately NOT set here — the sign-in / email-confirm flow owns that (TODO: reg-flow revisit).
-                user.RegisteredUtc = DateTime.UtcNow;
+                user.RegistrationUtc = DateTime.UtcNow;
 
                 await _userStore.SetUserNameAsync(user, Input.Username, CancellationToken.None);
                 await _emailStore.SetEmailAsync(user, Input.Email, CancellationToken.None);

@@ -17,10 +17,53 @@ namespace UltimateMonopoly.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.11")
+                .HasAnnotation("ProductVersion", "9.0.19")
                 .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
             MySqlModelBuilderExtensions.AutoIncrementColumns(modelBuilder);
+
+            modelBuilder.Entity("JC.Communication.Logging.Models.Email.EmailAttachmentLog", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(36)
+                        .HasColumnType("varchar(36)");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
+                    b.Property<string>("CreatedById")
+                        .HasMaxLength(36)
+                        .HasColumnType("varchar(36)");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasPrecision(0)
+                        .HasColumnType("datetime(0)");
+
+                    b.Property<string>("EmailLogId")
+                        .IsRequired()
+                        .HasMaxLength(36)
+                        .HasColumnType("varchar(36)");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("varchar(512)");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedById");
+
+                    b.HasIndex("CreatedUtc");
+
+                    b.HasIndex("EmailLogId");
+
+                    b.ToTable("EmailAttachmentLogs");
+                });
 
             modelBuilder.Entity("JC.Communication.Logging.Models.Email.EmailContentLog", b =>
                 {
@@ -836,12 +879,23 @@ namespace UltimateMonopoly.Data.Migrations
                     b.Property<string>("ActionData")
                         .HasColumnType("longtext");
 
+                    b.Property<string>("ActionUserId")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
+
                     b.Property<DateTime>("AuditDate")
                         .HasColumnType("datetime(6)");
 
                     b.Property<string>("EntityKey")
                         .HasMaxLength(512)
                         .HasColumnType("varchar(512)");
+
+                    b.Property<bool>("IsActionIdPreferred")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("SourceApplication")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
 
                     b.Property<string>("TableName")
                         .HasMaxLength(256)
@@ -857,7 +911,11 @@ namespace UltimateMonopoly.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ActionUserId");
+
                     b.HasIndex("AuditDate");
+
+                    b.HasIndex("SourceApplication");
 
                     b.HasIndex("TableName");
 
@@ -954,68 +1012,6 @@ namespace UltimateMonopoly.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("ReportedIssues");
-                });
-
-            modelBuilder.Entity("JC.Identity.Models.MultiTenancy.Tenant", b =>
-                {
-                    b.Property<string>("Id")
-                        .HasMaxLength(36)
-                        .HasColumnType("varchar(36)");
-
-                    b.Property<string>("CreatedById")
-                        .HasColumnType("longtext");
-
-                    b.Property<DateTime>("CreatedUtc")
-                        .HasColumnType("datetime(6)");
-
-                    b.Property<string>("DeletedById")
-                        .HasColumnType("longtext");
-
-                    b.Property<DateTime?>("DeletedUtc")
-                        .HasColumnType("datetime(6)");
-
-                    b.Property<string>("Description")
-                        .HasColumnType("longtext");
-
-                    b.Property<string>("Domain")
-                        .HasMaxLength(256)
-                        .HasColumnType("varchar(256)");
-
-                    b.Property<DateTime?>("ExpiryDateUtc")
-                        .HasColumnType("datetime(6)");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("tinyint(1)");
-
-                    b.Property<string>("LastModifiedById")
-                        .HasColumnType("longtext");
-
-                    b.Property<DateTime?>("LastModifiedUtc")
-                        .HasColumnType("datetime(6)");
-
-                    b.Property<uint?>("MaxUsers")
-                        .HasColumnType("int unsigned");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("varchar(256)");
-
-                    b.Property<string>("RestoredById")
-                        .HasColumnType("longtext");
-
-                    b.Property<DateTime?>("RestoredUtc")
-                        .HasColumnType("datetime(6)");
-
-                    b.Property<string>("Settings")
-                        .IsRequired()
-                        .HasColumnType("longtext");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Domain");
-
-                    b.ToTable("Tenants");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -1205,7 +1201,8 @@ namespace UltimateMonopoly.Data.Migrations
                         .HasColumnType("longtext");
 
                     b.Property<string>("DisplayName")
-                        .HasColumnType("longtext");
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)");
 
                     b.Property<string>("Email")
                         .HasMaxLength(256)
@@ -1258,7 +1255,7 @@ namespace UltimateMonopoly.Data.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("tinyint(1)");
 
-                    b.Property<DateTime?>("RegisteredUtc")
+                    b.Property<DateTime?>("RegistrationUtc")
                         .HasColumnType("datetime(6)");
 
                     b.Property<bool>("RequirePasswordChange")
@@ -2369,6 +2366,17 @@ namespace UltimateMonopoly.Data.Migrations
                     b.ToTable("ReportedUsers");
                 });
 
+            modelBuilder.Entity("JC.Communication.Logging.Models.Email.EmailAttachmentLog", b =>
+                {
+                    b.HasOne("JC.Communication.Logging.Models.Email.EmailLog", "EmailLog")
+                        .WithMany("EmailAttachmentLogs")
+                        .HasForeignKey("EmailLogId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("EmailLog");
+                });
+
             modelBuilder.Entity("JC.Communication.Logging.Models.Email.EmailContentLog", b =>
                 {
                     b.HasOne("JC.Communication.Logging.Models.Email.EmailLog", "EmailLog")
@@ -2679,6 +2687,8 @@ namespace UltimateMonopoly.Data.Migrations
 
             modelBuilder.Entity("JC.Communication.Logging.Models.Email.EmailLog", b =>
                 {
+                    b.Navigation("EmailAttachmentLogs");
+
                     b.Navigation("EmailContentLog");
 
                     b.Navigation("EmailRecipientLogs");

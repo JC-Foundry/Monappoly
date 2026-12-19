@@ -26,7 +26,7 @@ public class UserDashboardService
 
     private record UserRow(bool IsEnabled, bool EmailConfirmed, bool TwoFactorEnabled, DateTimeOffset? LockoutEnd,
         int AccessFailedCount, DateTime? LastLoginUtc, DateTime? LastActiveUtc, uint Wins, uint Losses, uint Draws,
-        string? AvatarColour, string? AvatarImageName, DateTime? RegisteredUtc);
+        string? AvatarColour, string? AvatarImageName, DateTime? RegistrationUtc);
 
     /// <summary>Counts of users per role (Admin / SystemAdmin / Restricted / HiddenUser / GithubManager), one grouped query.</summary>
     private async Task<Dictionary<string, int>> RoleCounts()
@@ -73,8 +73,8 @@ public class UserDashboardService
         var restricted = (await RoleCounts()).GetValueOrDefault(AppRoles.Restricted);
 
         var regUtcs = await _context.Users
-            .Where(u => u.RegisteredUtc != null && u.RegisteredUtc >= now.AddDays(-84))
-            .Select(u => u.RegisteredUtc).ToListAsync();
+            .Where(u => u.RegistrationUtc != null && u.RegistrationUtc >= now.AddDays(-84))
+            .Select(u => u.RegistrationUtc).ToListAsync();
 
         return new UserDashboardTile
         {
@@ -102,7 +102,7 @@ public class UserDashboardService
         var users = await _context.Users.AsNoTracking().Select(u => new UserRow(
             u.IsEnabled, u.EmailConfirmed, u.TwoFactorEnabled, u.LockoutEnd, u.AccessFailedCount,
             u.LastLoginUtc, u.LastActiveUtc, u.NumberOfWins, u.NumberOfLosses, u.NumberOfDraws,
-            u.AvatarColour, u.AvatarImageName, u.RegisteredUtc)).ToListAsync();
+            u.AvatarColour, u.AvatarImageName, u.RegistrationUtc)).ToListAsync();
         var roles = await RoleCounts();
 
         var total = users.Count;
@@ -155,15 +155,15 @@ public class UserDashboardService
             .OrderByDescending(r => r.Value).Take(5).ToList();
 
         // ---- Trends (phase 2) ----
-        var registrations = RegistrationsSeries(now, users.Select(u => u.RegisteredUtc).ToList(), "trend-reg", "240px");
+        var registrations = RegistrationsSeries(now, users.Select(u => u.RegistrationUtc).ToList(), "trend-reg", "240px");
 
         var loginRows = await _context.DailyActivityStats.AsNoTracking()
             .Where(d => d.Date >= now.Date.AddDays(-30))
             .OrderBy(d => d.Date).ToListAsync();
         var loginPoints = loginRows.Select(d => new SeriesPoint(d.Date.ToString("dd MMM"), d.Logins)).ToList();
 
-        var cohortBuckets = users.Where(u => u.RegisteredUtc.HasValue)
-            .GroupBy(u => new DateTime(u.RegisteredUtc!.Value.Year, u.RegisteredUtc.Value.Month, 1))
+        var cohortBuckets = users.Where(u => u.RegistrationUtc.HasValue)
+            .GroupBy(u => new DateTime(u.RegistrationUtc!.Value.Year, u.RegistrationUtc.Value.Month, 1))
             .OrderByDescending(g => g.Key).Take(6).OrderBy(g => g.Key)
             .Select(g => new HistogramBucket(g.Key.ToString("MMM yy"),
                 Math.Round(100.0 * g.Count(u => u.LastActiveUtc.HasValue && u.LastActiveUtc > now.AddDays(-30)) / g.Count(), 1)))

@@ -5,7 +5,7 @@ namespace UltimateMonopoly.Models.DataModels;
 /// <summary>
 /// One day's user-activity snapshot — captured daily by <c>DailyStatsJob</c> so the admin dashboard can show
 /// trends the live tables can't reconstruct (we store only the <i>latest</i> <c>LastLoginUtc</c>/<c>LastActiveUtc</c>,
-/// not history). Registration-trend is derived directly from <c>AppUser.RegisteredUtc</c> and doesn't need this;
+/// not history). Registration-trend is derived directly from <c>BaseUser.RegistrationUtc</c> (JC.Identity) and doesn't need this;
 /// logins-over-time and DAU/MAU history accrue here going forward.
 /// </summary>
 public class DailyActivityStat

@@ -13,10 +13,10 @@ public class AdminLogService
     private readonly IRepositoryContext<AdminActionLog> _logs;
     private readonly IUserInfo _userInfo;
 
-    public AdminLogService(IRepositoryContext<AdminActionLog> logs,
+    public AdminLogService(IRepositoryManager repos,
         IUserInfo userInfo)
     {
-        _logs = logs;
+        _logs = repos.GetRepository<AdminActionLog>();
         _userInfo = userInfo;
         if(!userInfo.IsInRole(SystemRoles.Admin) 
            && !userInfo.IsInRole(SystemRoles.SystemAdmin)

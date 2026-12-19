@@ -1,11 +1,13 @@
 using JC.Communication.Notifications.Models;
 using JC.Communication.Notifications.Services;
+using JC.Content.Moderation.Enums;
 using JC.Core.Models;
 using JC.Github.Models;
 using JC.Github.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using UltimateMonopoly.Data;
+using UltimateMonopoly.Enums;
 using UltimateMonopoly.Services;
 
 namespace UltimateMonopoly.Pages;
@@ -52,16 +54,13 @@ public class BugReportModel : PageModel
 
     public async Task<IActionResult> OnPostAsync([FromBody] BugReportInput input)
     {
-        var description = input?.Description?.Trim() ?? "";
+        // Profanity is replaced with "[Removed]" (at Lax — bug reports quote what went wrong, so only the strongest
+        // language is touched), never rejected: this text is admin-facing and, when synced, becomes a GitHub issue —
+        // Markdown, where a "****" mask is emphasis syntax. Reserved names aren't checked — "the admin page 500s"
+        // is legitimate here.
+        var description = _profanity.Tag(input?.Description, ProfanityCheckContext.BugReport, ProfanityLevel.Lax) ?? "";
         if (description.Length == 0)
             return BadRequest(new { error = "Please describe the issue." });
-
-        // Profanity gate — this text is admin-facing and (when synced) leaves for GitHub, so filter it. The
-        // library check only: the local list holds reserved words like "admin" that are legitimate in a bug
-        // report ("the admin page 500s"), so it is excluded here.
-        var profanity = await _profanity.Check(description, includeLocalList: false);
-        if (profanity.IsProfane)
-            return BadRequest(new { error = "Please remove any offensive language before submitting your report." });
 
         // The widget sends "bug" / "suggestion"; anything that isn't a suggestion is treated as a bug.
         var type = string.Equals(input!.Type, "suggestion", StringComparison.OrdinalIgnoreCase)

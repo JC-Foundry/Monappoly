@@ -1,14 +1,11 @@
 using JC.BackgroundJobs.Extensions;
+using JC.Content.Extensions;
+using JC.Content.Moderation.Enums;
 using JC.Core.Extensions;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MP.GameEngine.Abstractions;
 using MP.GameEngine.Abstractions.Cards;
 using MP.GameEngine.Extensions;
-using UltimateMonopoly.Areas.Admin.Models;
-using UltimateMonopoly.Models.DataModels;
-using UltimateMonopoly.Models.DataModels.Boards;
-using UltimateMonopoly.Models.DataModels.Games;
-using UltimateMonopoly.Models.DataModels.Social;
 using UltimateMonopoly.Services;
 using UltimateMonopoly.Services.BoardSkins;
 using UltimateMonopoly.Services.Cache;
@@ -24,24 +21,6 @@ public static class ServiceRegistration
 {
     public static IServiceCollection AddServices(this IServiceCollection services)
     {
-        services.RegisterRepositoryContexts(
-            typeof(BlockedWord),
-            typeof(BoardSkin),
-            typeof(BoardSkinSpace),
-            typeof(SharedBoardSkin),
-            typeof(Friend),
-            typeof(FriendRequest),
-            typeof(BlockedUser),
-            typeof(ReportedUser),
-            typeof(AdminActionLog),
-            typeof(Game),
-            typeof(GamePlayer),
-            typeof(GameTurn),
-            typeof(GameSnapshot),
-            typeof(GameTurnEvents),
-            typeof(PlayerGameStat),
-            typeof(PersistedCardIds));
-
         services.TryAddSingleton<FilePathProvider>();
         services.TryAddScoped<UserService>();
 
@@ -68,9 +47,10 @@ public static class ServiceRegistration
         services.TryAddScoped<ProfileService>();
         services.TryAddScoped<PlayerCacheService>();
 
-        // Content safety — profanity filtering (B1). Library filter is immutable once built → singleton;
-        // the cache + orchestrator do a (cached) DB read → scoped. Normaliser is a static helper.
-        services.TryAddSingleton<ProfanityFilter.Interfaces.IProfanityFilter, ProfanityFilter.ProfanityFilter>();
+        // Content safety (B1). Profanity → JC.Content moderation (singletons; curated + bundled term list), Safe
+        // by default — ProfanityService overrides per context. Reserved names (BlockedWords) stay app-side: the
+        // cache + orchestrator do a (cached) DB read → scoped.
+        services.AddContentModeration(options => options.Level = ProfanityLevel.Safe);
         services.TryAddScoped<BlockedWordsCacheService>();
         services.TryAddScoped<ProfanityService>();
         services.TryAddScoped<BlockedWordImportService>();

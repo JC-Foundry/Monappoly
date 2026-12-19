@@ -109,7 +109,7 @@ Sets `IsDeleted` to `false`, `RestoredById` to the provided user ID, and `Restor
 
 **Namespace:** `JC.Core.Models.Auditing`
 
-Entity representing a single audit trail record capturing who performed what action, on which table, against which entity, and when. Persisted automatically by `DataDbContext.SaveChangesAsync` via the change tracker.
+Entity representing a single audit trail record capturing who performed what action, on which table, against which entity, and when. Persisted automatically by `DataDbContext.SaveChangesAsync` via the change tracker. Records two actors — the context-level user (`UserId`) and the actor stamped on the entity by the repository layer (`ActionUserId`) — plus the writing application (`SourceApplication`). See the [Guide](Guide.md#context-user-vs-action-user) for how they relate.
 
 ### Properties
 
@@ -118,11 +118,122 @@ Entity representing a single audit trail record capturing who performed what act
 | `Id` | `string` | `Guid.NewGuid().ToString()` | get; private set; | Unique identifier for this audit entry. |
 | `Action` | `AuditAction` | — | get; set; | The type of action that was performed. |
 | `AuditDate` | `DateTime` | — | get; set; | UTC timestamp of when the action occurred. |
-| `UserId` | `string?` | `null` | get; set; | Identifier of the user who performed the action. |
-| `UserName` | `string?` | `null` | get; set; | Display name of the user who performed the action. |
+| `UserId` | `string?` | `null` | get; set; | Context-level identifier of the user who performed the action — the ambient `IUserInfo.UserId` resolved by the saving context, or `IUserInfo.MissingUserInfoId` (`"<NONE>"`) when the context has no identity. |
+| `UserName` | `string?` | `null` | get; set; | Display name of the context-level user who performed the action. |
+| `ActionUserId` | `string?` | `null` | get; set; | Identifier stamped onto the entity's own audit field for this action (`CreatedById`, `LastModifiedById`, `DeletedById`, or `RestoredById`). This is the actor recorded by the repository/manager layer and can be more accurate than `UserId`. `null` for non-auditable entities and for actions with no stamped field (hard delete). |
+| `SourceApplication` | `string?` | `null` | get; set; | Name of the application that wrote this entry, from `CoreAuditOptions.ApplicationName` (set via `AddCore(applicationName)`). `null` when the writing application did not configure one. |
+| `IsActionIdPreferred` | `bool` | `false` | get; set; | Whether `ActionUserId` should be preferred over `UserId` as the true actor. `true` when `ActionUserId` is populated, is not `IUserInfo.MissingUserInfoId`, and differs from `UserId`; otherwise `false`. |
 | `TableName` | `string?` | `null` | get; set; | The database table name affected by the action. |
 | `EntityKey` | `string?` | `null` | get; set; | JSON-serialised primary key of the audited entity, keyed by property name (e.g. `{"Id":"abc"}` or, for composite keys, `{"ThreadId":"abc","UserId":"xyz"}`). `null` for keyless entities or if serialisation fails. |
 | `ActionData` | `string?` | `null` | get; set; | JSON-serialised entity data. For creates, contains all non-null property values. For updates, contains a `From`/`To` diff of modified properties. |
+
+Every column except `ActionData` is length-constrained: `Id` 36, `EntityKey` 512, and `UserId`, `UserName`, `ActionUserId`, `SourceApplication` and `TableName` 256 each. `ActionData` is deliberately unbounded, since an entity snapshot has no sensible ceiling.
+
+These lengths come from `AuditEntryMapping`, not from the model's attributes — fluent configuration wins over data annotations in EF Core, so the mapping is what shapes the columns.
+
+The audit service truncates each value to fit before writing, so an over-long table name or key never fails the save. Truncation is silent — a value longer than its column is shortened rather than rejected.
+
+---
+
+## IMultiTenancy
+
+**Namespace:** `JC.Core.Models.MultiTenancy`
+
+Contract for entities that belong to a tenant. It lives in JC.Core so that any package with domain models can mark an entity tenant-scoped without depending on the tenancy engine. Within the suite it is implemented by `SavedFile` (JC.FileStorage); other packages' entities are scoped by their owning user or are deliberately system-wide, so they do not implement it.
+
+Nothing in JC.Core acts on the mark. JC.Tenancy's `ApplyTenantFilters` installs the global query filters, and it is the consuming application that calls it, per DbContext. **Without JC.Tenancy there is no query filter**, so implementing this interface alone enforces nothing — the column is simply carried unused.
+
+This marks a partition, not a relationship. No foreign key is configured and there is no navigation property, because the tenant record may live in another context or another database entirely; an application whose model holds both may configure one itself.
+
+A `null` `TenantId` is not a shared or global scope. It is a scope of its own, isolated exactly like any named tenant: the filter matches `TenantId == null` when the current tenant is null, and matches the tenant exactly otherwise.
+
+### Properties
+
+| Property | Type | Access | Description |
+|----------|------|--------|-------------|
+| `TenantId` | `string?` | get; set; | The tenant identifier this entity belongs to. |
+
+---
+
+## ITenantContext
+
+**Namespace:** `JC.Core.Models.MultiTenancy`
+
+The tenant the current operation is scoped to, and what is known about it. Registered scoped by JC.Tenancy, whose `ITenantInfo` extends this interface with the members that need the concrete tenant record.
+
+It lives in JC.Core so a package can read the operational tenant for entities it has marked `IMultiTenancy` without referencing JC.Tenancy. Resolve it **optionally** — with `GetService` rather than `GetRequiredService` — because an application without tenancy registered has no implementation, which means the null partition.
+
+This is not `IUserInfo.TenantId`. That is the tenant assigned to the current user; this is the tenant the operation is running against, and the two differ whenever a background job or an administrator deliberately works elsewhere. Data access follows this one.
+
+### Properties
+
+| Property | Type | Access | Description |
+|----------|------|--------|-------------|
+| `TenantId` | `string?` | get; set; | The tenant this operation is scoped to, or `null` for the null partition. Read live from the current user unless assigned; assigning overrides that for the rest of the scope, including assigning `null` to pin the null partition deliberately. |
+| `HasTenant` | `bool` | get; | Whether a tenant is in scope, as opposed to the null partition. |
+| `IsOverridden` | `bool` | get; | Whether the tenant was set explicitly rather than derived from the current user. |
+| `Name` | `string?` | get; | The tenant's name, or `null` in the null partition. |
+| `Description` | `string?` | get; | The tenant's description, if it has one. |
+| `Domain` | `string?` | get; | The domain associated with the tenant, if it has one. |
+| `MaxUsers` | `uint?` | get; | The maximum number of users allowed in this tenant, if one is set. |
+| `ExpiryDateUtc` | `DateTime?` | get; | When this tenant expires, if an expiry is set. |
+| `IsExpired` | `bool` | get; | Whether the tenant's expiry has passed. Reported, never enforced — whether an expired tenant may still be used is application policy. |
+
+### Methods
+
+#### GetSetting(string key)
+
+**Returns:** `string?`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `key` | `string` | — | The setting key. |
+
+Returns the value of an active tenant setting, or `null` where the key is absent or the setting is inactive.
+
+---
+
+#### GetSetting\<T\>(string key, T? defaultValue = default)
+
+**Returns:** `T?`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `key` | `string` | — | The setting key. |
+| `defaultValue` | `T?` | `default` | The value returned when the key is absent, inactive, or cannot be converted. |
+
+Reads the setting and converts it to `T`. Returns `defaultValue` rather than throwing where the key is missing or the stored value cannot be converted, because a malformed setting is consuming-application data rather than a framework fault.
+
+---
+
+## IApplicationUser
+
+**Namespace:** `JC.Core.Models`
+
+How the suite stores a user. Describes **any** user record, not only the one currently signed in — an administrator loading somebody else's account holds an `IApplicationUser`, not an `IUserInfo`.
+
+Read/write, because storage is not a one-way concern. Which store stands behind it — ASP.NET Identity, an externally supplied record, something else — is not this contract's business, which is what lets a package read a user without referencing an identity package.
+
+### Properties
+
+| Property | Type | Access | Description |
+|----------|------|--------|-------------|
+| `Id` | `string` | get; set; | Unique identifier of the user record. |
+| `UserName` | `string?` | get; set; | The username, if one is set. |
+| `Email` | `string?` | get; set; | The email address, if one is set. |
+| `EmailConfirmed` | `bool` | get; set; | Whether the email address has been confirmed. |
+| `PhoneNumber` | `string?` | get; set; | The phone number, if one is set. |
+| `PhoneNumberConfirmed` | `bool` | get; set; | Whether the phone number has been confirmed. |
+| `TwoFactorEnabled` | `bool` | get; set; | Whether two-factor authentication is enabled. |
+| `LockoutEnabled` | `bool` | get; set; | Whether lockout is enabled for this account. |
+| `LockoutEnd` | `DateTimeOffset?` | get; set; | When the lockout ends, if the account is locked out. Note the offset type — `IUserInfo.LockoutEnd` is a plain `DateTime?`. |
+| `AccessFailedCount` | `int` | get; set; | Consecutive failed access attempts. |
+| `DisplayName` | `string?` | get; set; | The display name, if one is set. |
+| `IsEnabled` | `bool` | get; set; | Whether the account is enabled. |
+| `RequirePasswordChange` | `bool` | get; set; | Whether the user must change their password before continuing. Projected onto `IUserInfo.RequiresPasswordChange` — note the differing names. |
+| `LastLoginUtc` | `DateTime?` | get; set; | When the user last logged in, if ever. |
+| `RegistrationUtc` | `DateTime?` | get; set; | When the user registered. |
+| `IdentityTenantId` | `string?` | get; set; | The tenant that owns the authoritative identity record. **Not** interchangeable with `IUserInfo.TenantId`, which means the tenant assigned to the user inside the consuming application. For local ASP.NET Identity the two commonly hold the same value; for an externally supplied identity they need not. |
 
 ---
 
@@ -130,7 +241,11 @@ Entity representing a single audit trail record capturing who performed what act
 
 **Namespace:** `JC.Core.Models`
 
-Read-only contract representing the current user's identity, profile, security state, and authorisation details. Populated per-request by `UserInfoMiddleware` in JC.Identity. When JC.Identity is not registered, `IUserInfo` may not be available — the repository falls back to `IUserInfo.MissingUserInfoId` for audit fields.
+The current user's identity, profile, security state and authorisation details — a runtime projection of whoever is executing the current operation, not a persisted record. For that, see [IApplicationUser](#iapplicationuser).
+
+Registered scoped and populated **in place**, so constructing an instance and passing it around does not make it ambient. In a web application `UserInfoMiddleware` (JC.Identity.Shared.Web) projects the current principal onto it per request; outside one, `UserInfoExtensions` in JC.Identity.Shared establishes it explicitly. When no implementation is registered at all, the repository layer falls back to `IUserInfo.MissingUserInfoId` for audit fields.
+
+Despite the read-only intent implied by the name, every member has a setter — the projection depends on filling an existing instance rather than replacing it.
 
 ### Constants
 
@@ -148,6 +263,7 @@ Read-only contract representing the current user's identity, profile, security s
 
 | Property | Type | Access | Description |
 |----------|------|--------|-------------|
+| `Authority` | `IdentityAuthority` | get; set; | Which authority authenticated the current user and supplied their identity. Implementations other than local ASP.NET Identity must set this explicitly. |
 | `UserId` | `string` | get; set; | Unique identifier of the current user. |
 | `Username` | `string` | get; set; | Username of the current user. |
 | `Email` | `string` | get; set; | Email address of the current user. |
@@ -158,14 +274,15 @@ Read-only contract representing the current user's identity, profile, security s
 | `LockoutEnabled` | `bool` | get; set; | Whether lockout is enabled for the user. |
 | `LockoutEnd` | `DateTime?` | get; set; | UTC timestamp when the user's lockout expires, if locked out. |
 | `AccessFailedCount` | `int` | get; set; | Number of consecutive failed access attempts. |
-| `TenantId` | `string?` | get; set; | Tenant identifier the user belongs to, if multi-tenancy is active. |
+| `TenantId` | `string?` | get; set; | The tenant assigned to this user inside the consuming application. Distinct from `ITenantContext.TenantId`, which is the tenant the current operation runs against — data access follows that one, not this. |
 | `DisplayName` | `string?` | get; set; | The user's display name. |
 | `LastLoginUtc` | `DateTime?` | get; set; | UTC timestamp of the user's last login. |
+| `RegistrationUtc` | `DateTime?` | get; set; | UTC timestamp of the user's registration. |
 | `IsEnabled` | `bool` | get; set; | Whether the user account is enabled. |
-| `RequiresPasswordChange` | `bool` | get; set; | Whether the user must change their password. |
-| `IsSetup` | `bool` | get; set; | Whether the user info has been populated for this request. |
-| `MultiTenancyEnabled` | `bool` | get; set; | Whether the current user has a tenant assigned. |
-| `Roles` | `IReadOnlyList<string>` | get; set; | Role names assigned to the current user. |
+| `RequiresPasswordChange` | `bool` | get; set; | Whether the user must change their password. Note the name — the persisted counterpart on `IApplicationUser` is `RequirePasswordChange`. |
+| `IsSetup` | `bool` | get; set; | Whether the user info has been populated for this scope. A projection leaves an instance alone where this is already `true`. |
+| `HasTenant` | `bool` | get; | Whether the user has a tenant assigned. Derived from `TenantId`, so it cannot disagree with it. |
+| `Roles` | `IReadOnlyList<string>` | get; set; | Role names assigned to the current user, in the consuming application's own authorisation domain. |
 | `Claims` | `IReadOnlyList<Claim>` | get; set; | All claims associated with the current user. |
 
 ### Methods
@@ -179,6 +296,28 @@ Read-only contract representing the current user's identity, profile, security s
 | `role` | `string` | — | The role name to check. |
 
 Determines whether the current user belongs to the specified role. Returns `true` if the user has the role; otherwise `false`.
+
+---
+
+#### SystemUser\<T\>()
+
+**Returns:** `IUserInfo`
+
+**Constraint:** `where T : IUserInfo, new()`
+
+Static interface member constructing a new `T` populated with `SYSTEM_USER_ID`, `SYSTEM_USER_NAME` and `SYSTEM_USER_EMAIL`. Called as `IUserInfo.SystemUser<UserInfoBase>()`.
+
+Constructs an instance; it does **not** make it ambient. `IUserInfo` is registered scoped and populated in place, so nothing that injects `IUserInfo` will observe the returned object. Use JC.Identity.Shared's scope helpers to establish an ambient identity.
+
+---
+
+#### UnknownUser\<T\>()
+
+**Returns:** `IUserInfo`
+
+**Constraint:** `where T : IUserInfo, new()`
+
+As `SystemUser<T>`, but populated with `UNKNOWN_USER_ID`, `UNKNOWN_USER_NAME` and `UNKNOWN_USER_EMAIL`. The same caveat about ambience applies.
 
 ---
 
@@ -285,13 +424,32 @@ Enum specifying how soft-deleted records should be filtered in queries.
 
 ---
 
+## IdentityAuthority
+
+**Namespace:** `JC.Core.Enums`
+
+Identifies which authority authenticated the current user and supplied their identity to the consuming application. Exposed as `IUserInfo.Authority`.
+
+This is **not** the login method. Somebody who signs into a central portal with an external provider and is then passed through to a consuming application has an authority of `CAP` — the authority is whoever handed the application the identity, not however that party established it in the first place.
+
+Each member also carries a `[Description]` attribute, readable through `EnumExtensions.GetDescription()`.
+
+| Member | Value | Description |
+|--------|-------|-------------|
+| `None` | `0` | No authentication took place. The user info holds its system or unknown defaults, which is the expected state for unauthenticated requests and background work. The zero value deliberately, so an authority that never declares itself cannot pass as local. |
+| `Local` | `1` | The application authenticated the user against its own persisted identity store. Stated by JC.Identity at registration. |
+| `CAP` | `2` | The Central Admin Portal authenticated the user and supplied the identity by SSO. |
+| `Custom` | `3` | An authentication mechanism the consuming application supplied itself. |
+
+---
+
 # Services
 
 ## RepositoryContext\<T\>
 
 **Namespace:** `JC.Core.Services.DataRepositories`
 
-Generic repository providing full CRUD, soft-delete, and restore operations for entity type `T`. Automatically populates creation fields for entities extending `BaseCreateModel` (both `AuditModel` and `LogModel`), full lifecycle fields for `AuditModel` entities, and falls back to reflection-based `IsDeleted` property detection for non-`AuditModel` entities. Inject via `IRepositoryContext<T>`.
+Generic repository providing full CRUD, soft-delete, and restore operations for entity type `T`. Automatically populates creation fields for entities extending `BaseCreateModel` (both `AuditModel` and `LogModel`), full lifecycle fields for `AuditModel` entities, and falls back to reflection-based `IsDeleted` property detection for non-`AuditModel` entities. Obtained via `IRepositoryManager.GetRepository<T>()`, or `IRepositoryManager.For<TContext>().GetRepository<T>()` for a managed context.
 
 **Constraint:** `T : class`
 
@@ -621,7 +779,7 @@ Permanently removes a collection of entities from the database using `RemoveRang
 
 **Namespace:** `JC.Core.Services.DataRepositories`
 
-Unit of work implementation providing thread-safe repository caching and transaction management. Repositories are cached in a `ConcurrentDictionary` and resolved from DI on first access. Implements `IDisposable` and `IAsyncDisposable` for transaction cleanup. Inject via `IRepositoryManager`.
+Unit of work implementation providing thread-safe repository caching and transaction management. Repositories are created on first access and cached in a `ConcurrentDictionary`. Manager instances bound to other contexts via `For<T>()` are cached the same way. Implements `IDisposable` and `IAsyncDisposable` for transaction and bound-manager cleanup. Inject via `IRepositoryManager`.
 
 ### Methods
 
@@ -631,7 +789,29 @@ Unit of work implementation providing thread-safe repository caching and transac
 
 **Constraint:** `T : class`
 
-Retrieves (or creates and caches) the repository context for the specified entity type. On first call for a given `T`, resolves `IRepositoryContext<T>` from the service provider. Subsequent calls return the cached instance.
+Retrieves (or creates and caches) the repository context for the specified entity type, bound to this manager's `DbContext`. On first call for a given `T`, a `RepositoryContext<T>` is created; subsequent calls return the cached instance. Works for any class — no prior registration of the entity type is required.
+
+---
+
+#### For\<T\>()
+
+**Returns:** `IRepositoryManager`
+
+**Constraint:** `T : DbContext`
+
+Returns a repository manager bound to the specified `DbContext` type, resolved from the service provider. Repositories obtained from the returned manager (via `GetRepository<T>()`) and its transactions operate against that context. The bound manager is cached per context type for the lifetime of the scope, so repeated calls for the same context return the same instance. Requesting the context this manager is already bound to returns this same manager, so it shares any in-progress transaction rather than starting a second one on the same connection. Use this to read and write additional (managed) contexts; the parameterless members continue to target the default context registered with `AddCore`.
+
+---
+
+#### For(Type contextType)
+
+**Returns:** `IRepositoryManager`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `contextType` | `Type` | — | The data context type to bind to. Must derive from `DbContext`. |
+
+Non-generic overload of `For<T>()`, for callers that only have a `Type` at runtime rather than a compile-time type argument. Behaves identically, including per-context caching — `For(typeof(PortfolioDbContext))` and `For<PortfolioDbContext>()` return the same manager instance. Throws `ArgumentException` if `contextType` does not derive from `DbContext`, and propagates the underlying `InvalidOperationException` if the context is not registered with the service provider.
 
 ---
 
@@ -643,7 +823,7 @@ Retrieves (or creates and caches) the repository context for the specified entit
 |-----------|------|---------|-------------|
 | `cancellationToken` | `CancellationToken` | `default` | A token to cancel the operation. |
 
-Begins a new database transaction on the underlying `DbContext`. Stores a reference to the transaction for use by `CommitTransactionAsync` and `RollbackTransactionAsync`.
+Begins a database transaction on the underlying `DbContext` and stores a reference to it for use by `CommitTransactionAsync` and `RollbackTransactionAsync`. If a transaction has already been started on this manager, the existing transaction is returned rather than a new one being created.
 
 ---
 
@@ -683,29 +863,33 @@ Persists all pending changes to the database without committing or rolling back 
 
 ---
 
-## AuditCleanupJob
+## AuditCleanupJob\<TContext\>
 
 **Namespace:** `JC.Core.Services`
 
 **Implements:** `IBackgroundJob`
 
-Deletes audit entries older than the configured retention period. Respects minimum retention records (globally or per table) and processes deletions in configurable chunks.
+**Constraint:** `TContext : DbContext`
 
-The job queries all `AuditEntry` records with an `AuditDate` before the cutoff (`DateTime.UtcNow` minus `AuditRetentionMonths`), ordered by `AuditDate` descending. If `CleanupChunkingValue` is greater than zero, the result set is truncated to that size. If `MinimumRetentionRecords` is set, the job ensures that many entries are retained — either per table (when `RetentionRecordsPerTable` is `true`, grouping by `TableName`) or globally. Entries beyond the retention minimum are hard-deleted via `IRepositoryContext<AuditEntry>.DeleteRangeAsync`.
+Deletes audit entries in `TContext`'s database older than the configured retention period. Respects minimum retention records (globally or per table) and processes deletions in configurable chunks. A non-generic `AuditCleanupJob` is also provided that targets your default context; use the generic form (e.g. `AuditCleanupJob<AppDbContext>`) to target a specific managed context.
+
+The job resolves the `AuditEntry` repository for `TContext` via `IRepositoryManager.For<TContext>()`, then queries all `AuditEntry` records with an `AuditDate` before the cutoff (`DateTime.UtcNow` minus `AuditRetentionMonths`), ordered by `AuditDate` descending. If `AuditCleanupChunkingValue` is greater than zero, the result set is truncated to that size. If `MinimumRetentionRecords` is set, the job ensures that many entries are retained — either per table (when `RetentionRecordsPerTable` is `true`, grouping by `TableName`) or globally. Entries beyond the retention minimum are hard-deleted via `IRepositoryContext<AuditEntry>.DeleteRangeAsync`.
 
 Controlled by `CoreBackgroundJobOptions.EnableAuditCleanupJob` — if `false`, `ExecuteAsync` returns immediately. See [Setup](Setup.md#configurecorebackgroundjobs--background-job-options) for configuration.
 
 ---
 
-## SoftDeleteCleanupJob
+## SoftDeleteCleanupJob\<TContext\>
 
 **Namespace:** `JC.Core.Services`
 
 **Implements:** `IBackgroundJob`
 
-Hard-deletes soft-deleted entities that have exceeded the configured retention period. Automatically discovers all soft-deletable entity types registered in the `DbContext` model.
+**Constraint:** `TContext : DbContext`
 
-On execution, the job inspects `DbContext.Model.GetEntityTypes()` and identifies types that either extend `AuditModel` (which has `IsDeleted` built in) or have their own `bool IsDeleted` property (detected via reflection). For each qualifying type not in the `SoftDeleteRetentionBlacklist`, it invokes a generic cleanup method via reflection (`MakeGenericMethod`).
+Hard-deletes soft-deleted entities in `TContext` that have exceeded the configured retention period. Automatically discovers all soft-deletable entity types in the context model. A non-generic `SoftDeleteCleanupJob` (extending `SoftDeleteCleanupJob<DbContext>`) is also provided; it targets the default context registered with `AddCore`.
+
+On execution, the job inspects `TContext.Model.GetEntityTypes()` and identifies types that either extend `AuditModel` (which has `IsDeleted` built in) or have their own `bool IsDeleted` property (detected via reflection). For each qualifying type not in the `SoftDeleteRetentionBlacklist`, it invokes a generic cleanup method via reflection (`MakeGenericMethod`).
 
 For `AuditModel` entities, the cleanup filters by `IsDeleted == true` and `DeletedUtc < cutoff` directly in the database query. For non-`AuditModel` entities, it builds an EF-translatable expression tree to filter by `IsDeleted == true` in the database — note that this path does not filter by date, so all soft-deleted records are removed regardless of when they were deleted. Matching entities are removed via `DbSet<T>.RemoveRange` and persisted with `SaveChangesAsync`.
 
@@ -852,7 +1036,74 @@ Returns all `const` fields declared on `T` (including inherited fields) as a dic
 
 ---
 
+## CoreHelpers
+
+**Namespace:** `JC.Core.Helpers`
+
+Static helper carrying the suite's own identifiers, and the shared display-name normalisation that `StringExtensions.ToDisplayName` and `EnumExtensions` are built on. That normalisation itself is `internal`; only the identifiers and `PackageDisplay` are callable from outside the package.
+
+### Fields
+
+| Field | Type | Value | Access | Description |
+|-------|------|-------|--------|-------------|
+| `PackageName` | `const string` | `JCP` | public | The suite's short name. |
+| `PackageVersionPrefix` | `const string` | `v` | public | The prefix placed before the version in a display string. |
+| `PackageVersion` | `const string` | The current suite version | public | Hand-maintained, and not derived from the assembly version. It has to be bumped by hand each release. |
+
+### Methods
+
+#### PackageDisplay(string introText = "Using", string? displayNameOverride = null, string? versionPrefixOverride = null)
+
+**Returns:** `string`
+
+**Static.**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `introText` | `string` | `"Using"` | Text placed before the package information. Trimmed before use. |
+| `displayNameOverride` | `string?` | `null` | Replaces `PackageName`. Ignored when null or whitespace. |
+| `versionPrefixOverride` | `string?` | `null` | Replaces `PackageVersionPrefix`. Ignored when null or whitespace. |
+
+Builds a single line of the form `{introText} {name} {prefix}{PackageVersion}`, intended for a footer or a startup banner.
+
+Throws `ArgumentException` when `introText` is null or whitespace. The two override parameters behave differently: a null or whitespace value falls back to the default rather than throwing, so only `introText` can fail the call.
+
+---
+
 # Extensions
+
+## AuditEntryExtensions
+
+**Namespace:** `JC.Core.Extensions`
+
+Static extension methods on `IRepositoryManager` for querying the audit trail. Because it extends `IRepositoryManager`, the caller chooses which context's trail to query — `repos.QueryAuditEntries(...)` targets the default context, `repos.For<TContext>().QueryAuditEntries(...)` a managed one.
+
+### AuditEntryTrailSearch
+
+Nested record describing the primary axis of an audit trail search.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `KeyIsUserId` | `bool` | When `true`, the search is scoped to a user (matched against the effective actor); when `false`, it is scoped to a table name. |
+| `SearchKey` | `string` | The user identifier or table name to scope by, per `KeyIsUserId`. |
+
+### Methods
+
+#### QueryAuditEntries(this IRepositoryManager repos, AuditEntryTrailSearch trailSearch, string? search, AuditAction? action, string? appName)
+
+**Returns:** `IQueryable<AuditEntry>`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `repos` | `IRepositoryManager` | — | The manager whose bound context's audit trail is queried. |
+| `trailSearch` | `AuditEntryTrailSearch` | — | The primary search axis — by user (effective actor) or by table name. |
+| `search` | `string?` | — | Optional free-text filter. When scoped by user, matches `TableName`/`EntityKey`; when scoped by table, matches the effective actor id, `UserName`, and `EntityKey`. Case-insensitive. |
+| `action` | `AuditAction?` | — | Optional filter restricting results to a single action type. |
+| `appName` | `string?` | — | Optional filter restricting results to entries whose `SourceApplication` matches exactly. |
+
+Builds an untracked `IQueryable<AuditEntry>` over the bound context's `AuditEntry` set. When `trailSearch.KeyIsUserId` is `true`, matches the *effective* actor — entries where `IsActionIdPreferred` is `true` are matched on `ActionUserId`, otherwise on `UserId`; when `false`, matches on `TableName`. The optional `appName`, `action`, and `search` filters are then applied in turn. The query is returned unmaterialised and unordered — the caller applies its own ordering and pagination (e.g. `ToPagedListAsync`).
+
+---
 
 ## QueryExtensions
 
@@ -949,15 +1200,32 @@ Returns the original string unchanged if it is shorter than or equal to `maxLeng
 
 ---
 
-#### ToSlug(this string value)
+#### ToSlug(this string value, bool normaliseToDisplayName = false)
 
 **Returns:** `string`
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `value` | `string` | — | The string to convert into a URL-friendly slug. |
+| `normaliseToDisplayName` | `bool` | `false` | When `true`, the value is passed through the display name normaliser first, so word boundaries in PascalCase and underscore-separated input become hyphens. When `false`, the input is slugified as-is. |
 
-Lowercases the input, replaces all non-alphanumeric characters (except hyphens) with hyphens, collapses consecutive hyphens into a single hyphen, and trims leading/trailing hyphens. Returns an empty string if the input is null or whitespace.
+Trims the input, lowercases it, replaces all non-alphanumeric characters (except hyphens) with hyphens, collapses consecutive hyphens into a single hyphen, and trims leading/trailing hyphens. Returns an empty string if the input is null or whitespace.
+
+With `normaliseToDisplayName: false` (the default), PascalCase input has no word boundaries to split on, so `"MyText"` becomes `"mytext"`. With `normaliseToDisplayName: true`, the same input becomes `"my-text"`. Underscores are already treated as non-alphanumeric, so `"PENDING_APPROVAL"` becomes `"pending-approval"` either way.
+
+The display name normaliser is invoked with `splitDigits: false`, so digits stay attached to the word they follow and `"Version2"` yields `"version2"` rather than `"version-2"`. Slugs are typically persisted in URLs, so splitting them would break existing links.
+
+---
+
+#### ToNormalisedSlug(this string value)
+
+**Returns:** `string`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `value` | `string` | — | The string to convert into a normalised URL-friendly slug. |
+
+Convenience alias for `ToSlug(normaliseToDisplayName: true)`. Normalises the input to a display name before slugifying, so PascalCase identifiers produce hyphen-separated slugs — `"CompletedSuccessfully"` becomes `"completed-successfully"`.
 
 ---
 
@@ -971,6 +1239,40 @@ Lowercases the input, replaces all non-alphanumeric characters (except hyphens) 
 | `culture` | `CultureInfo?` | `null` | The culture whose casing rules are used. Defaults to `CultureInfo.CurrentCulture` when `null`. |
 
 Converts the input to lowercase first, then applies the culture's `TextInfo.ToTitleCase` rules, capitalising the first letter of each word. Returns the input unchanged if null or whitespace.
+
+---
+
+#### ToDisplayName(this string value, bool splitDigits = true)
+
+**Returns:** `string`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `value` | `string` | — | The string to convert into a display-friendly name. |
+| `splitDigits` | `bool` | `true` | Whether a digit adjoining a letter starts a new word, so that `"Address1"` becomes `"Address 1"`. Adjacent digits are kept together either way. |
+
+Converts an identifier-style string into human-readable text using the same normaliser as `EnumExtensions.ToDisplayName`. Underscores, hyphens, full stops and whitespace separate words; runs of them collapse to a single space and any at either end are discarded. Casing transitions open words too, and each word is capitalised. Returns an empty string if the input is null, empty or whitespace.
+
+Letters after a word's first are only lowercased when the input contains no lowercase letter at all, which is what allows acronyms in mixed-case input to survive.
+
+| Input | Output |
+|-------|--------|
+| `"MyText"` | `"My Text"` |
+| `"InProgress"` | `"In Progress"` |
+| `"user_first_name"` | `"User First Name"` |
+| `"PENDING_APPROVAL"` | `"Pending Approval"` |
+| `"hello world"` | `"Hello World"` |
+| `"my-text"` | `"My Text"` |
+| `"first.name"` | `"First Name"` |
+| `"XMLParser"` | `"XML Parser"` |
+| `"UserID"` | `"User ID"` |
+| `"PDF Export"` | `"PDF Export"` |
+| `"Address1"` | `"Address 1"` |
+| `"Address1"` with `splitDigits: false` | `"Address1"` |
+
+A hyphen or full stop flanked on both sides by a digit or a capital is retained rather than treated as a separator, and the token holding it is emitted verbatim — `"BT.23.9"`, `"2024-01-15"`, `"UTF-8"` and `"X-Ray"` all survive unchanged. Because the test is for capitals rather than for words, all-caps pairs such as `"PENDING-APPROVAL"` and `"CONFIG.VALUE"` are read as codes and preserved as well. Punctuation other than `_`, `-`, `.` and whitespace is never a separator, so a flags enum's `"Read, Write"` keeps its comma.
+
+> **Intended for identifier-style input.** Every word is capitalised, so prose loses its structure — `"order of operations"` becomes `"Order Of Operations"`. Use `ToTitleCase` when the input is already readable text. Word boundaries derive from casing alone, so an unbroken uppercase run cannot be split (`"XMLEXPORT"` gives `"Xmlexport"`) and a lowercase acronym prefix cannot be detected (`"iOS App"` gives `"I OS App"`).
 
 ---
 
@@ -1038,11 +1340,26 @@ Calculates a person's age in whole years from their date of birth relative to `D
 
 Static extension methods for enum operations.
 
+### Nested types
+
+#### EnumOption
+
+**Declaration:** `public readonly record struct EnumOption(string Name, int Value)`
+
+A single enum member's name and numeric value, returned by `GetAllOptions`.
+
+| Property | Type | Access | Description |
+|----------|------|--------|-------------|
+| `Name` | `string` | get; init; | The enum member's name, as returned by `Enum.ToString()`. Not passed through `ToDisplayName` — apply that yourself if you need display text. |
+| `Value` | `int` | get; init; | The member's underlying integer value. |
+
+Being a `record struct`, it supports value equality, `with` expressions, and deconstruction into `(string name, int value)`. `ToString()` produces `EnumOption { Name = InProgress, Value = 1 }`.
+
 ### Methods
 
 #### GetAllOptions\<T\>(this T _)
 
-**Returns:** `List<(string Name, int Value)>`
+**Returns:** `List<EnumOption>`
 
 **Constraint:** `T : struct, Enum`
 
@@ -1050,19 +1367,24 @@ Static extension methods for enum operations.
 |-----------|------|---------|-------------|
 | `_` | `T` | — | An instance of the enum type (can be `default`). Used only for type inference. |
 
-Returns all members of the enum type as a list of tuples containing the member name and its integer value.
+Returns all members of the enum type as a list of `EnumOption` values, each carrying the member name and its integer value, in declaration order.
 
 ---
 
-#### ToDisplayName(this Enum value)
+#### ToDisplayName(this Enum value, bool splitDigits = true)
 
 **Returns:** `string`
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `value` | `Enum` | — | The enum value to convert. |
+| `splitDigits` | `bool` | `true` | Whether a digit adjoining a letter starts a new word, so that `Version2` becomes "Version 2". Adjacent digits are kept together either way. |
 
-Converts an enum value's name to a human-readable string. Replaces underscores with spaces, inserts spaces before uppercase letters in PascalCase (handling acronyms like "XML" correctly), and capitalises the first letter of each word. Supports PascalCase (e.g. `InProgress` → "In Progress"), SCREAMING_CASE (e.g. `PENDING_APPROVAL` → "Pending Approval"), and acronym prefixes (e.g. `XMLParser` → "XML Parser").
+Converts an enum value's name to a human-readable string. Underscore, hyphen, full stop and whitespace separators collapse to a single space, each casing transition opens a new word, and every word is capitalised. Supports PascalCase (e.g. `InProgress` → "In Progress") and SCREAMING_CASE (e.g. `PENDING_APPROVAL` → "Pending Approval").
+
+Members whose names contain no lowercase letter have their trailing letters lowercased; mixed-case names keep their inner casing, so an acronym is preserved — `XMLParser` produces "XML Parser". An unbroken uppercase run carries no boundary to split on, so `XMLEXPORT` still produces "Xmlexport"; use a `[Description]` attribute with `GetDescription` in that case.
+
+Shares its implementation with `StringExtensions.ToDisplayName`, which documents the full rule set including reference-code handling.
 
 ---
 
@@ -1103,8 +1425,84 @@ EF Core `DbContext` implementation for the core data model. Extends `DbContext` 
 
 On `SaveChangesAsync`, the context inspects the change tracker for added, modified, and deleted entities. Non-create changes are logged immediately. Create entries are deferred until after `base.SaveChangesAsync` completes so that database-generated IDs are available, then logged in a second save pass. `LogModel` entities skip create audit (the log is its own record), log hard deletes, and throw `InvalidOperationException` on update/soft-delete/restore. `AuditEntry` entities skip both create and hard delete audit, and throw on update/soft-delete/restore.
 
+The context obtains the application service provider from its `DbContextOptions` and resolves the ambient `IUserInfo` and `CoreAuditOptions` from it. Each audit entry therefore records the context-level user (`UserId`/`UserName`), the entity-stamped actor (`ActionUserId`), the configured `SourceApplication`, and whether the action id should be preferred (`IsActionIdPreferred`). When no `IUserInfo` is registered, `UserId`/`UserName` fall back to `IUserInfo.MissingUserInfoId`. `AuditEntry` mapping is applied via `AuditEntryMapping.MapAuditEntry` in `OnModelCreating`.
+
 ### Properties
 
 | Property | Type | Access | Description |
 |----------|------|--------|-------------|
 | `AuditEntries` | `DbSet<AuditEntry>` | get; set; | The set of audit trail records. |
+
+---
+
+## AuditEntryMapping
+
+**Namespace:** `JC.Core.Data.DataMappings`
+
+Static helper that applies the EF Core entity configuration for `AuditEntry` — key, column lengths, and indexes. Called from `OnModelCreating` in both `DataDbContext` and JC.Identity's `IdentityDataDbContext` so the audit table is mapped identically in every context.
+
+### Methods
+
+#### MapAuditEntry(EntityTypeBuilder\<AuditEntry\> builder)
+
+**Returns:** `EntityTypeBuilder<AuditEntry>`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `builder` | `EntityTypeBuilder<AuditEntry>` | — | The entity type builder for `AuditEntry`. |
+
+Configures `AuditEntry`: `Id` as the key (max 36 characters); `UserId`, `UserName`, `ActionUserId`, `SourceApplication`, and `TableName` at max 256 characters; `EntityKey` at max 512 characters; `Action` and `AuditDate` as required; and indexes on `UserId`, `ActionUserId`, `SourceApplication`, `TableName`, `AuditDate`, and the composite `TableName, EntityKey`. Returns the same builder for chaining.
+
+---
+
+## AuditModelMapping\<T\>
+
+**Namespace:** `JC.Core.Data.DataMappings`
+
+Static generic helper applying the EF Core column configuration and indexes that every `AuditModel` entity shares. Constrained to `where T : AuditModel`.
+
+An entity's own `IEntityTypeConfiguration<T>` calls this rather than restating the audit columns, so the create, modification, soft-delete and restore fields are mapped identically wherever they appear. Both JC.Communication and JC.FileStorage apply it to their entities this way.
+
+### Methods
+
+#### MapAuditModel(EntityTypeBuilder\<T\> builder)
+
+**Returns:** `EntityTypeBuilder<T>`
+
+**Static.**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `builder` | `EntityTypeBuilder<T>` | — | The entity type builder for the entity being configured. |
+
+Sets each of `CreatedById`, `LastModifiedById`, `DeletedById` and `RestoredById` to a maximum of 36 characters, and each of `CreatedUtc`, `LastModifiedUtc`, `DeletedUtc` and `RestoredUtc` to precision `0`, so timestamps store whole seconds. `IsDeleted` is declared without further configuration, which maps it explicitly rather than leaving it to convention.
+
+Adds indexes on `CreatedById`, `CreatedUtc`, `LastModifiedById`, `DeletedById`, `IsDeleted` and `RestoredById`. Returns the same builder for chaining.
+
+Note that only `CreatedUtc` is indexed among the four timestamps: `LastModifiedUtc`, `DeletedUtc` and `RestoredUtc` are configured for precision but not indexed. An entity that queries by modification or deletion date wants its own index.
+
+`CreatedById` and `CreatedUtc` come from `BaseCreateModel`, which `AuditModel` extends, so this covers everything `LogModelMapping<T>` does and adds the rest.
+
+---
+
+## LogModelMapping\<T\>
+
+**Namespace:** `JC.Core.Data.DataMappings`
+
+Static generic helper applying the EF Core column configuration and indexes that every `LogModel` entity shares. Constrained to `where T : LogModel`.
+
+The counterpart to `AuditModelMapping<T>` for append-only records. `LogModel` extends `BaseCreateModel` and adds nothing, so only the creation fields exist to configure. JC.Communication applies it to its log entities.
+
+### Methods
+
+#### MapLogModel(EntityTypeBuilder\<T\> builder)
+
+**Returns:** `EntityTypeBuilder<T>`
+
+**Static.**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `builder` | `EntityTypeBuilder<T>` | — | The entity type builder for the entity being configured. |
+
+Sets `CreatedById` to a maximum of 36 characters and `CreatedUtc` to precision `0`, then adds an index on each. Returns the same builder for chaining.

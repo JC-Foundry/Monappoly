@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using MP.GameEngine.Helpers.RuleSet;
 using UltimateMonopoly.Data;
+using UltimateMonopoly.Enums;
+using UltimateMonopoly.Services;
 
 namespace UltimateMonopoly.Pages.Guides;
 
@@ -22,13 +24,16 @@ public class IndexModel : PageModel
     private readonly IConfiguration _config;
     private readonly UserManager<AppUser> _userManager;
     private readonly DefaultEmailBranding _branding;
+    private readonly ProfanityService _profanity;
 
-    public IndexModel(IEmailService email, IConfiguration config, UserManager<AppUser> userManager, DefaultEmailBranding branding)
+    public IndexModel(IEmailService email, IConfiguration config, UserManager<AppUser> userManager, DefaultEmailBranding branding,
+        ProfanityService profanity)
     {
         _email = email;
         _config = config;
         _userManager = userManager;
         _branding = branding;
+        _profanity = profanity;
     }
 
     /// <summary>Which tab renders active — "quickstart" by default; "contact" after a contact post / status.</summary>
@@ -77,13 +82,17 @@ public class IndexModel : PageModel
         var recipient = _config["Communication:Email:ContactRecipient"] ?? "support@monappoly.com";
 
         var sender = await _userManager.GetUserAsync(User);
-        var subject = $"[Contact] {Contact.Subject.Trim()}";
+
+        // Profanity is masked (Safe) in what the user wrote before it reaches the support inbox (B1).
+        var contactSubject = _profanity.Mask(Contact.Subject, ProfanityCheckContext.Contact);
+        var contactMessage = _profanity.Mask(Contact.Message, ProfanityCheckContext.Contact);
+        var subject = $"[Contact] {contactSubject}";
 
         // Same branded shell as the admin reply, via EmailBuilder — encodes the user-supplied fields for us.
         var (html, plain) = EmailBodyBuilder.Create(_branding.Get(), "New contact message")
             .Paragraph($"A visitor sent a contact message from {RuleDictionary.GameName}.")
-            .Paragraph($"From: {sender?.UserName} <{Contact.Email.Trim()}>\nSubject: {Contact.Subject.Trim()}")
-            .Quote(Contact.Message.Trim())
+            .Paragraph($"From: {sender?.UserName} <{Contact.Email.Trim()}>\nSubject: {contactSubject}")
+            .Quote(contactMessage ?? string.Empty)
             .Footer($"Reply directly to {Contact.Email.Trim()}.")
             .Build();
 

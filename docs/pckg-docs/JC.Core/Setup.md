@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- [.NET 9.0 SDK](https://dotnet.microsoft.com/download/dotnet/9.0)
+- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) or later
 - An existing ASP.NET Core project with an Entity Framework Core `DbContext`
 - See [Installation](../../README.md#installation) for how to add JC-Packages to your project
 
@@ -37,9 +37,6 @@ public class AppDbContext : DataDbContext
 ```csharp
 // Register JC.Core services — repository pattern, audit trail, and repository manager
 builder.Services.AddCore<AppDbContext>();
-
-// Register repository contexts for each entity you want to access through the repository pattern
-builder.Services.RegisterRepositoryContexts(typeof(Product), typeof(Order));
 ```
 
 ### Defaults
@@ -50,10 +47,9 @@ When called, `AddCore<TContext>` registers:
 |-------------|----------|-------------|
 | `IDataDbContext` → `TContext` | Scoped | Your DbContext as the data context |
 | `DbContext` → `TContext` | Scoped | Your DbContext as the base EF Core context |
-| `IRepositoryManager` → `RepositoryManager` | Scoped | Unit of work with transaction support |
-| `IRepositoryContext<AuditModel>` | Scoped | Repository for the built-in `AuditModel` base class |
+| `IRepositoryManager` → `RepositoryManager` | Scoped | Unit of work with repository access and transaction support |
 
-`RegisterRepositoryContexts` adds an `IRepositoryContext<T>` / `RepositoryContext<T>` pair for each entity type, giving you typed repository access with automatic audit field population.
+Repositories are obtained from `IRepositoryManager` — inject it and call `GetRepository<T>()` for any entity type. There is no per-entity registration step: repository contexts are created on demand the first time they're requested and cached for the lifetime of the scope.
 
 All registrations use `TryAddScoped` — if you've already registered a service (e.g. `DbContext`), it won't be overwritten.
 
@@ -67,7 +63,7 @@ With no additional configuration, `SaveChangesAsync` on your `DataDbContext` wil
 4. Log audit entries for creates (deferred until after save so database-generated IDs are captured)
 5. Save the create audit entries
 
-Audit entries are written to an `AuditEntries` table with the user ID, table name, action type, timestamp, and a JSON snapshot of the entity data. If no `IUserInfo` is available (e.g. JC.Identity isn't registered), the user ID falls back to `IUserInfo.MissingUserInfoId` (`"<NONE>"`).
+Audit entries are written to an `AuditEntries` table with the context-level user (`UserId`/`UserName`), the entity-stamped actor (`ActionUserId`), the writing application (`SourceApplication`), the table name, action type, timestamp, and a JSON snapshot of the entity data. `DataDbContext` resolves the ambient `IUserInfo` from the application service provider — when an identity package is registered, `UserId`/`UserName` record that user; when none is and `IUserInfo` cannot be resolved, they fall back to `IUserInfo.MissingUserInfoId` (`"<NONE>"`). See the [Guide](Guide.md#context-user-vs-action-user) for how `ActionUserId` and `IsActionIdPreferred` capture the actor stamped by the repository layer, and [Distinguishing applications](Guide.md#distinguishing-applications) for `SourceApplication`.
 
 **Immutability enforcement:** The audit service enforces strict rules for certain entity types:
 
@@ -112,7 +108,11 @@ Entities extending `LogModel` have only the creation fields populated:
 ### AddCore — service registration
 
 ```csharp
+// Default — no application name stamped onto audit entries
 builder.Services.AddCore<AppDbContext>();
+
+// Optional — stamp this application's name onto every audit entry it writes
+builder.Services.AddCore<AppDbContext>(applicationName: "AdminPortal");
 ```
 
 `AddCore` has a single generic type parameter:
@@ -121,27 +121,23 @@ builder.Services.AddCore<AppDbContext>();
 |---------------|-----------|-------------|
 | `TContext` | `DbContext, IDataDbContext` | Your application's DbContext. Extend `DataDbContext` which implements `IDataDbContext` for you |
 
-There are no configuration parameters or callbacks — `AddCore` registers all services with sensible defaults. Customisation happens through entity registration and DbContext configuration.
+And a single optional parameter:
 
-### RegisterRepositoryContexts — entity registration
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `applicationName` | `string?` | `null` | Stamped onto `AuditEntry.SourceApplication` for every entry this application writes. Leave `null` unless you need to attribute audit records to a specific application — see below. |
 
-Register repository contexts for your entity types. There are two approaches:
+Aside from `applicationName`, `AddCore` registers all services with sensible defaults. Customisation happens through DbContext configuration.
 
-**Multiple types at once (params array):**
+#### Source application and shared databases
 
-```csharp
-builder.Services.RegisterRepositoryContexts(typeof(Product), typeof(Order), typeof(Customer));
-```
+`applicationName` sets `CoreAuditOptions.ApplicationName`, which the audit service stamps onto `AuditEntry.SourceApplication`. This matters when **several applications write to the same database**: each application's entries carry its own name, so a reader can tell which application produced a record — and therefore whether its `UserId`/`ActionUserId` values resolve against that application's user store rather than coincidentally matching an unrelated user with the same id. When left `null`, `SourceApplication` is written as `null`.
 
-**Single type (generic):**
+`CoreAuditOptions` is a plain options class resolved through `IOptions<CoreAuditOptions>`; passing `applicationName` to `AddCore` is the only configuration it needs. See the [Guide](Guide.md#distinguishing-applications) for the shared-database scenario in full.
 
-```csharp
-builder.Services.RegisterRepositoryContext<Product>();
-```
+### Accessing repositories
 
-Both register a scoped `IRepositoryContext<T>` / `RepositoryContext<T>` pair for each type. Every type must be a class — passing a struct or interface throws `ArgumentException`.
-
-You must register a repository context for every entity type you want to use with the repository pattern — whether you inject `IRepositoryContext<T>` directly or access it through `IRepositoryManager.GetRepository<T>()`. The repository manager resolves repositories from DI, so unregistered types will fail at runtime.
+There is no registration step for individual entity types. Repositories are obtained at runtime from `IRepositoryManager` — inject it and call `GetRepository<T>()` for any entity type, or `For<TContext>()` to target a [managed context](#multiple-dbcontexts--managed-contexts). Contexts are created on demand and cached for the lifetime of the scope. See the [Guide](Guide.md) for usage.
 
 ### DataDbContext — extending the base context
 
@@ -168,12 +164,16 @@ public class AppDbContext : DataDbContext
 |--------------|--------|
 | Primary key | `Id` — string, max 36 characters (GUID) |
 | Index | `UserId` (max 256 characters) |
+| Index | `ActionUserId` (max 256 characters) |
+| Index | `SourceApplication` (max 256 characters) |
 | Index | `TableName` (max 256 characters) |
 | Index | `AuditDate` |
 | Index | `TableName, EntityKey` (composite — for looking up a single entity's history) |
 | Max length | `UserName` (max 256 characters) |
 | Max length | `EntityKey` (max 512 characters — accommodates long or composite consumer keys) |
 | Required properties | `Action`, `AuditDate` |
+
+This configuration lives in `AuditEntryMapping.MapAuditEntry`, which is shared with JC.Identity's `IdentityDataDbContext` so the audit table is mapped identically in every context.
 
 ### AuditModel — auditable entities
 
@@ -264,6 +264,36 @@ catch
 
 `CommitTransactionAsync` calls `SaveChangesAsync` before committing. `RollbackTransactionAsync` and `CommitTransactionAsync` both throw `InvalidOperationException` if no transaction has been started.
 
+### Multiple DbContexts — managed contexts
+
+`IRepositoryManager` can work with more than one `DbContext` in the same application — useful when a single process reads and writes several databases (for example a central admin application that manages several other applications' data).
+
+Register your default context with `AddCore`, then register each additional context in DI as you would any EF Core context (for example with a JC database provider). Each managed context should extend `DataDbContext` so it gets the same audit trail behaviour as your default context:
+
+```csharp
+// Default context — registered with AddCore
+builder.Services.AddCore<AppDbContext>();
+builder.Services.AddMySqlDatabase<AppDbContext>(builder.Configuration, migrationsAssembly: "MyApp");
+
+// Additional managed context — its own connection string, registered as a normal DbContext
+builder.Services.AddMySqlDatabase<PortfolioDbContext>(builder.Configuration,
+    migrationsAssembly: "Portfolio.Data",
+    connectionStringName: "PortfolioConnection");
+```
+
+Each context resolves its own connection string from configuration:
+
+```json
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "your-default-connection-string",
+    "PortfolioConnection": "your-portfolio-connection-string"
+  }
+}
+```
+
+No further registration is required — `IRepositoryManager.For<TContext>()` resolves each managed context from DI at runtime. See the [Guide](Guide.md) for reading and writing managed contexts, addressing shared entity types, and per-context transactions.
+
 ### IBackgroundJob — cross-package background jobs
 
 JC.Core defines the `IBackgroundJob` interface so that any package can declare background jobs without depending on JC.BackgroundJobs:
@@ -275,7 +305,7 @@ public interface IBackgroundJob
 }
 ```
 
-JC.Core only *defines* jobs — it does not execute them. The consuming application must use [JC.BackgroundJobs](../JC.BackgroundJobs/Setup.md) (hosted services or Hangfire) to register and schedule job execution. JC.Core itself provides two built-in jobs: `AuditCleanupJob` and `SoftDeleteCleanupJob`.
+JC.Core only *defines* jobs — it does not execute them. The consuming application must use [JC.BackgroundJobs](../JC.BackgroundJobs/Setup.md) (hosted services or Hangfire) to register and schedule job execution. JC.Core itself provides two built-in cleanup jobs: `AuditCleanupJob` and `SoftDeleteCleanupJob`. Each has a non-generic form that targets your default context, and a generic `<TContext>` form (e.g. `AuditCleanupJob<AppDbContext>`) for targeting a specific managed context.
 
 ### ConfigureCoreBackgroundJobs — background job options
 
@@ -313,11 +343,11 @@ builder.Services.ConfigureCoreBackgroundJobs(options =>
 
 #### AuditCleanupJob
 
-Deletes audit entries older than `AuditRetentionMonths`, respecting `MinimumRetentionRecords` (globally or per table depending on `RetentionRecordsPerTable`). Processes in chunks when `AuditCleanupChunkingValue` is set.
+`AuditCleanupJob<TContext>` deletes audit entries in `TContext`'s database older than `AuditRetentionMonths`, respecting `MinimumRetentionRecords` (globally or per table depending on `RetentionRecordsPerTable`). Processes in chunks when `AuditCleanupChunkingValue` is set. A non-generic `AuditCleanupJob` is also provided that targets your default context.
 
 #### SoftDeleteCleanupJob
 
-Discovers all entity types in the `DbContext` model that extend `AuditModel` or have a `bool IsDeleted` property. Hard-deletes soft-deleted entities older than `SoftDeleteRetentionMonths`. For `AuditModel` entities, filters by `DeletedUtc` in the database query. For non-`AuditModel` entities with `IsDeleted`, builds an expression tree so EF Core translates the filter to SQL. Respects `SoftDeleteRetentionBlacklist` to skip specific entity types.
+`SoftDeleteCleanupJob<TContext>` discovers all entity types in `TContext`'s model that extend `AuditModel` or have a `bool IsDeleted` property. Hard-deletes soft-deleted entities older than `SoftDeleteRetentionMonths`. For `AuditModel` entities, filters by `DeletedUtc` in the database query. For non-`AuditModel` entities with `IsDeleted`, builds an expression tree so EF Core translates the filter to SQL. Respects `SoftDeleteRetentionBlacklist` to skip specific entity types. A non-generic `SoftDeleteCleanupJob` is also provided that targets your default context.
 
 **Important:** These jobs are not self-executing. Configuring the options here only controls their behaviour — you still need to register them as background jobs using JC.BackgroundJobs for them to actually run. Without that registration, the jobs will never be invoked. See the JC.BackgroundJobs documentation for how to register and schedule jobs:
 
@@ -353,6 +383,13 @@ dotnet ef migrations add InitialCore --project YourApp
 
 ```csharp
 await app.Services.MigrateDatabaseAsync<AppDbContext>();
+```
+
+The `AuditEntries` table includes the `ActionUserId`, `SourceApplication`, and `IsActionIdPreferred` columns. If you are adding these to an existing integration, generate a new migration so they are applied to your database:
+
+```bash
+dotnet ef migrations add AuditActorColumns --project YourApp
+dotnet ef database update --project YourApp
 ```
 
 ## 4. Verify

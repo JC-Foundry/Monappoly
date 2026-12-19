@@ -29,7 +29,7 @@ public class UserDashboardModel
     public required GaugeWidget AvatarImage { get; init; }
     public required TopListWidget TopAvatars { get; init; }
 
-    // Trends (phase 2). Registrations is historical (from RegisteredUtc); Logins accrues from the daily
+    // Trends (phase 2). Registrations is historical (from RegistrationUtc); Logins accrues from the daily
     // snapshot; Cohort retention is point-in-time (cohort month → % still active).
     public required SeriesWidget Registrations { get; init; }
     public required SeriesWidget Logins { get; init; }

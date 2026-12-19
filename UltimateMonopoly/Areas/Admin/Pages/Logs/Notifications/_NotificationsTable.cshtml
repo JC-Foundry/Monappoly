@@ -38,7 +38,7 @@
                         <td class="admin-id-col">
                             <code class="user-id-copy" role="button" title="@n.NotificationId" data-copy="@n.NotificationId">@n.NotificationId.Truncate(8, "…")</code>
                         </td>
-                        <td class="text-nowrap"><i class="bi @n.IconClass text-@n.ColourClass me-1"></i>@n.TypeDisplay</td>
+                        <td class="text-nowrap"><i class="@n.IconClass text-@n.ColourClass me-1"></i>@n.TypeDisplay</td>
                         <td><span title="@n.Title">@n.Title.Truncate(40, "…")</span></td>
                         <td class="text-center text-nowrap">
                             @if (n.IsRead)

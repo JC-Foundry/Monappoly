@@ -1,4 +1,3 @@
-using JC.Communication.Notifications.Helpers;
 using JC.Communication.Notifications.Models;
 using JC.Core.Extensions;
 
@@ -34,7 +33,10 @@ public class NotificationViewModel
 
     public IReadOnlyList<NotificationLogViewModel> Logs { get; }
 
-    public NotificationViewModel(Notification notification, IReadOnlyList<NotificationLogViewModel> logs)
+    /// <param name="iconClass">Full icon class for the type (e.g. "bi bi-info-circle"), from the icon dictionary.</param>
+    /// <param name="colourClass">Contextual colour for the type (e.g. "info"), from the framework dictionary.</param>
+    public NotificationViewModel(Notification notification, IReadOnlyList<NotificationLogViewModel> logs,
+        string iconClass, string colourClass)
     {
         NotificationId = notification.Id;
         RecipientUserId = notification.UserId;
@@ -45,8 +47,8 @@ public class NotificationViewModel
 
         Type = notification.Type;
         TypeDisplay = notification.Type.ToDisplayName();
-        IconClass = NotificationUIHelper.GetIconClass(notification.Type);
-        ColourClass = NotificationUIHelper.GetColourClass(notification.Type);
+        IconClass = iconClass;
+        ColourClass = colourClass;
 
         IsRead = notification.IsRead;
         ReadAt = notification.ReadAtUtc?.ToLocalTime().ToString("g");

@@ -124,7 +124,7 @@ The homepage, Rules and Guides appeared separately in public searches. Test a mo
 ## Release verification
 
 - [ ] Check both bare-domain schemes redirect to the HTTPS www host with path and query intact.
-- [ ] Fetch robots.txt and parse the sitemap. Assert exactly five expected HTTPS locations for the current release.
+- [ ] Fetch robots.txt and parse the sitemap. Assert exactly seven expected HTTPS locations for the current release (the five public pages plus Login and Register).
 - [ ] Reject file URIs, unexpected hosts and duplicate locations. Check each destination returns 200 without a login redirect.
 - [ ] Check each public page's canonical and Open Graph URL against its intended production URL.
 - [ ] Test a missing URL for 404 and a genuine protected endpoint for authentication.

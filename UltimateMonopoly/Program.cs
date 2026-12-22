@@ -4,6 +4,7 @@ using JC.Communication.Email.Models.Options;
 using JC.Communication.Extensions;
 using JC.Communication.Web.Extensions;
 using JC.Core.Extensions;
+using JC.Core.Helpers;
 using JC.Github.Extensions;
 using JC.Identity.Authentication;
 using JC.Identity.Extensions;
@@ -29,8 +30,8 @@ using UltimateMonopoly.Services.Imports;
 
 var builder = WebApplication.CreateBuilder(args);
 
-if (Directory.Exists("/run/secrets"))
-    builder.Configuration.AddKeyPerFile("/run/secrets", optional: false);
+CoreHelpers.ConfigureCulture();
+builder.Configuration.AddDockerSecrets();
 
 // Syncfusion license
 Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense(
@@ -238,12 +239,17 @@ builder.Services.AddSeo(builder.Configuration,
     {
         options.BaseUrl = webUrl;
         options.DiscoverRoutes = false;
-        options.Add("/").Add("/Rules").Add("/Guides").Add("/Privacy").Add("/Terms");
+        options.Add("/").Add("/Rules").Add("/Guides").Add("/Privacy").Add("/Terms")
+            .Add("/Identity/Account/Login").Add("/Identity/Account/Register");
     },
     robots: options =>
     {
         // Private areas and infrastructure. Everything else private redirects to login under /Identity.
-        options.Disallow("*", "/Admin", "/Identity", "/Game", "/Social", "/hangfire", "/hubs", "/api");
+        // robots.txt paths are case-sensitive but routing isn't, so the lowercase variants are listed too.
+        options.Disallow("*", "/Admin", "/Identity", "/Game", "/Social", "/hangfire", "/hubs", "/api", "/new-game",
+            "/admin", "/identity", "/game", "/social");
+        // Login + Register are indexable; crawlers must be able to fetch them. Longest match beats /Identity.
+        options.Allow("*", "/Identity/Account/Login$", "/Identity/Account/Register$");
     },
     meta: options =>
     {

@@ -1,10 +1,14 @@
 @page
 @using MP.GameEngine.Helpers.RuleSet
+@inject IConfiguration Config
 @model IndexModel
 @{
-    ViewData["Title"] = "Home";
-
     var gameName = RuleDictionary.GameName;
+    ViewData["Title"] = $"{gameName} | Free Board Game Companion App";
+    ViewData["ExactTitle"] = true;
+
+    var webUrl = Config["Routes:WebUrl"] ?? "https://www.monappoly.com/";
+    ViewData["Canonical"] = webUrl;
     ViewData["Description"] = $"{gameName}: a free companion app for a wilder take on Monopoly — three-dice movement, a deep card system with global events, loans and lifetime stats. You play on a real board; the app runs the money, cards and bookkeeping.";
 }
 

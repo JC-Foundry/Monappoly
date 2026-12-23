@@ -15,13 +15,16 @@ namespace UltimateMonopoly.Areas.Identity.Pages.Account.Manage
     public class Disable2faModel : PageModel
     {
         private readonly UserManager<AppUser> _userManager;
+        private readonly SignInManager<AppUser> _signInManager;
         private readonly ILogger<Disable2faModel> _logger;
 
         public Disable2faModel(
             UserManager<AppUser> userManager,
+            SignInManager<AppUser> signInManager,
             ILogger<Disable2faModel> logger)
         {
             _userManager = userManager;
+            _signInManager = signInManager;
             _logger = logger;
         }
 
@@ -61,6 +64,9 @@ namespace UltimateMonopoly.Areas.Identity.Pages.Account.Manage
             {
                 throw new InvalidOperationException($"Unexpected error occurred disabling 2FA.");
             }
+
+            // Re-issue the cookie so the staff 2FA rule set sees the change immediately, not at the next sign-in.
+            await _signInManager.RefreshSignInAsync(user);
 
             _logger.LogInformation("User with ID '{UserId}' has disabled 2fa.", _userManager.GetUserId(User));
             StatusMessage = "2fa has been disabled. You can reenable 2fa when you setup an authenticator app";

@@ -1,16 +1,60 @@
+@using JC.Core.Helpers
+@using JC.Web.SEO.Helpers
+@using JC.Web.SEO.Helpers.JsonLd
+@using JC.Web.SEO.Models.Options
+@using Microsoft.Extensions.Options
 @using MP.GameEngine.Helpers.RuleSet
+@using UltimateMonopoly.Models.Seo
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject IConfiguration Config
+@inject IOptions<SeoMetaOptions> SeoOptions
 @{
-    // Canonical always points at the production domain (never localhost/staging). Pages override the path
-    // via ViewData["Canonical"]; unset falls back to the site root.
     var webUrl = Config["Routes:WebUrl"] ?? "https://www.monappoly.com/";
-    var canonicalUrl = ViewData["Canonical"] as string ?? webUrl;
     var publisherUrl = Config["Routes:PublisherUrl"] ?? "https://www.jcfoundry.co.uk";
+    var pageTitle = ViewData["Title"] as string;
     var metaDescription = ViewData["Description"] as string;
-    var ogTitle = ViewData["Title"] is string pageTitle && !string.IsNullOrWhiteSpace(pageTitle)
-        ? $"{pageTitle} - {RuleDictionary.GameName}"
-        : RuleDictionary.GameName;
+
+    // Head meta via JC.Web SEO. Site name, " - " title suffix and the canonical origin (Routes:WebUrl) come from
+    // AddSeo in Program.cs. Only public pages set ViewData["Canonical"]; every other page is noindex.
+    var canonical = ViewData["Canonical"] as string;
+    var metaOptions = SeoOptions.Value;
+
+    // ViewData["ExactTitle"] = the page's title is complete, so skip the " - SiteName" suffix.
+    if (ViewData["ExactTitle"] is true)
+    {
+        metaOptions = new SeoMetaOptions
+        {
+            SiteName = metaOptions.SiteName,
+            TitleSuffixSeparator = null,
+            BaseUrl = metaOptions.BaseUrl,
+            DefaultImage = metaOptions.DefaultImage,
+            DefaultDescription = metaOptions.DefaultDescription,
+            TwitterSite = metaOptions.TwitterSite,
+            DefaultIndex = metaOptions.DefaultIndex,
+            DefaultFollow = metaOptions.DefaultFollow
+        };
+    }
+
+    var seo = new SeoBuilder(metaOptions)
+        .JsonLd(new WebApplicationSchema
+        {
+            Name = RuleDictionary.GameName,
+            Url = webUrl,
+            ApplicationCategory = "GameApplication",
+            OperatingSystem = "Web",
+            Description = "A free companion app for a wilder, heavily-extended take on the Monopoly board game.",
+            Offers = new OfferSchema { Price = 0, PriceCurrency = "GBP" },
+            Publisher = new OrganisationSchema { Name = "JC Foundry", Url = publisherUrl }
+        });
+    if (!string.IsNullOrWhiteSpace(canonical))
+        seo.Canonical(canonical);
+    else
+        seo.Robots(index: false);
+    if (!string.IsNullOrWhiteSpace(pageTitle))
+        seo.Title(pageTitle);
+    // Public pages set ViewData["Description"] for the search snippet + share preview; omitted elsewhere.
+    if (!string.IsNullOrWhiteSpace(metaDescription))
+        seo.Description(metaDescription);
 }
 
 <!DOCTYPE html>
@@ -18,48 +62,17 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - @RuleDictionary.GameName</title>
-    <link rel="canonical" href="@canonicalUrl" />
-    @* Public pages set ViewData["Description"] for the search snippet + share preview; omitted elsewhere. *@
-    @if (!string.IsNullOrWhiteSpace(metaDescription))
+    @if (string.IsNullOrWhiteSpace(pageTitle))
     {
-        <meta name="description" content="@metaDescription" />
+        @* SeoBuilder writes <title> only when a page sets one; keep the tab named regardless. *@
+        <title>@RuleDictionary.GameName</title>
     }
-    @* Open Graph — link-share preview card (no og:image / Twitter card by design). *@
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="@RuleDictionary.GameName" />
-    <meta property="og:title" content="@ogTitle" />
-    <meta property="og:url" content="@canonicalUrl" />
-    @if (!string.IsNullOrWhiteSpace(metaDescription))
-    {
-        <meta property="og:description" content="@metaDescription" />
-    }
-    @* Structured data — declares the site as a free web game app by JC Foundry for rich results.
-       @@ is escaped to a literal @ (Razor); the schema.org keys must render as @context / @type. *@
-    <script type="application/ld+json">
-    {
-        "@@context": "https://schema.org",
-        "@@type": "WebApplication",
-        "name": "@RuleDictionary.GameName",
-        "url": "@webUrl",
-        "applicationCategory": "GameApplication",
-        "operatingSystem": "Web",
-        "description": "A free companion app for a wilder, heavily-extended take on the Monopoly board game.",
-        "offers": {
-            "@@type": "Offer",
-            "price": "0",
-            "priceCurrency": "GBP"
-        },
-        "publisher": {
-            "@@type": "Organization",
-            "name": "JC Foundry",
-            "url": "@publisherUrl"
-        }
-    }
-    </script>
+    @* Title, description, canonical, robots, Open Graph, Twitter card and the WebApplication JSON-LD.
+       SeoBuilder HTML-encodes every value and escapes the JSON-LD, so Html.Raw is safe here. *@
+    @Html.Raw(seo.Build())
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css" />
-    <link rel="stylesheet" href="https://cdn.syncfusion.com/ej2/33.2.6/bootstrap5-dark.css" />
+    <link rel="stylesheet" href="https://cdn.syncfusion.com/ej2/35.2.17/bootstrap5-dark.css" />
     @{
         var afTokens = Antiforgery.GetAndStoreTokens(Context);
     }
@@ -83,6 +96,7 @@
                 <div class="d-none d-lg-block"></div>
                 <div class="text-center text-body-secondary">
                     &copy; @(DateTime.UtcNow.ToLocalTime().Date.Year) - <a href="@publisherUrl" class="app-footer-link">JC Foundry</a>
+                    <div style="font-size: .72rem;">@CoreHelpers.PackageDisplay()</div>
                 </div>
                 <div class="text-center text-lg-end mt-2 mt-lg-0">
                     <a href="mailto:@email" class="app-footer-link">
@@ -117,7 +131,7 @@
         <script src="~/scripts/SignalR/presence.js" asp-append-version="true"></script>
         <script src="~/scripts/notifications.js" asp-append-version="true"></script>
     }
-    <script src="https://cdn.syncfusion.com/ej2/33.2.6/dist/ej2.min.js"></script>
+    <script src="https://cdn.syncfusion.com/ej2/35.2.17/dist/ej2.min.js"></script>
 
     <partial name="~/Pages/Shared/_BugReporter.cshtml" />
     <partial name="~/Pages/Shared/_FeedbackModal.cshtml" />

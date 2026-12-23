@@ -5,6 +5,7 @@ using JC.Core.Models;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using UltimateMonopoly.Data;
+using UltimateMonopoly.Enums;
 using UltimateMonopoly.Hubs;
 using UltimateMonopoly.Models.ViewModels.Social;
 
@@ -28,6 +29,7 @@ public class FriendMessagingService
     private readonly IUserInfo _userInfo;
     private readonly IHubContext<MessagingHub> _hub;
     private readonly AppDbContext _context;
+    private readonly ProfanityService _profanity;
 
     public FriendMessagingService(ChatThreadService threads,
         ChatMessageService messages,
@@ -37,8 +39,10 @@ public class FriendMessagingService
         UrlLinkService urls,
         IUserInfo userInfo,
         IHubContext<MessagingHub> hub,
-        AppDbContext context)
+        AppDbContext context,
+        ProfanityService profanity)
     {
+        _profanity = profanity;
         _threads = threads;
         _messages = messages;
         _friends = friends;
@@ -142,7 +146,11 @@ public class FriendMessagingService
         var guard = await Guard(otherId);
         if (guard != null) return (null, guard);
 
-        var resp = await _messages.TrySendMessage(threadId, text, null);
+        // Stored masked (B1) — so the recipient, the live push and any later admin review all see the masked text.
+        var masked = _profanity.Mask(text, ProfanityCheckContext.Message);
+        if (string.IsNullOrWhiteSpace(masked)) return (null, "Message cannot be empty.");
+
+        var resp = await _messages.TrySendMessage(threadId, masked, null);
         if (!resp.IsValid || resp.ValidatedChatMessage == null)
             return (null, resp.ErrorMessage ?? "Could not send message.");
 

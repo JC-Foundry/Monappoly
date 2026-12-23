@@ -1,7 +1,11 @@
 @page
 @model RegisterModel
+@inject IConfiguration Config
 @{
     ViewData["Title"] = "Register";
+
+    var webUrl = Config["Routes:WebUrl"] ?? "https://www.monappoly.com/";
+    ViewData["Canonical"] = $"{webUrl}Identity/Account/Register";
 }
 
 <div class="mx-auto" style="max-width: 640px;">

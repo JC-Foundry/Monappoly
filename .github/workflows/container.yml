@@ -6,12 +6,16 @@ on:
       - dev
       - staging
       - master
+      - 'feature/**'
+      - 'fix/**'
 
   pull_request:
     branches:
       - dev
       - staging
       - master
+      - 'feature/**'
+      - 'fix/**'
 
   workflow_dispatch:
 
@@ -29,7 +33,7 @@ jobs:
   build:
     name: Build and test Monappoly
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 36
 
     permissions:
       contents: read
@@ -37,7 +41,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -47,7 +51,7 @@ jobs:
           dotnet-version: 11.0.x
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -144,6 +148,55 @@ jobs:
               test -s /app/wwwroot/css/site.css
             '
 
+      - name: Scan Docker image with Trivy (report only)
+        continue-on-error: true
+        timeout-minutes: 6
+        shell: bash
+        run: &trivy_scan |
+          set -euo pipefail
+          trap 'echo "::warning::Trivy scan incomplete. See the scan step for details."; echo "Trivy scan incomplete for $IMAGE ($GITHUB_SHA)." >> "$GITHUB_STEP_SUMMARY"' ERR
+          work=$(mktemp -d "$RUNNER_TEMP/trivy.XXXXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+
+          curl --fail --silent --show-error --location --retry 2 --max-time 30 \
+            "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz" -o trivy.tar.gz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz" | sha256sum --check
+          tar -xzf trivy.tar.gz trivy
+
+          ./trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL \
+            --disable-telemetry --timeout 4m --exit-code 0 --format json \
+            --output report.json "$IMAGE:$GITHUB_SHA"
+
+          jq -e '(.Results | type == "array" and length > 0)' report.json >/dev/null
+          jq -r --arg image "$IMAGE:$GITHUB_SHA" '
+            [.Results[].Vulnerabilities[]?] as $v |
+            "### Trivy · " + $image,
+            "",
+            "Report only · Critical: \($v | map(select(.Severity == "CRITICAL")) | length) · High: \($v | map(select(.Severity == "HIGH")) | length)",
+            "",
+            "See the Trivy step log for affected packages and available fixes."
+          ' report.json >> "$GITHUB_STEP_SUMMARY"
+          jq -r '["Severity","ID","Package","Installed","Fixed in"],
+            (.Results[].Vulnerabilities[]? |
+              [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "-")])
+            | @tsv' report.json
+
+  ci-passed:
+    name: CI Passed
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require a successful build
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          echo "Build result: $BUILD_RESULT"
+          test "$BUILD_RESULT" = success
+
   publish:
     name: Publish to GitHub Container Registry
     needs: build
@@ -151,7 +204,7 @@ jobs:
     if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
 
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 31
 
     permissions:
       contents: read
@@ -162,7 +215,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -172,7 +225,7 @@ jobs:
           dotnet-version: 11.0.x
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -238,6 +291,12 @@ jobs:
               test -s /app/wwwroot/css/site.css
             '
 
+      - name: Scan Docker image with Trivy (report only)
+        continue-on-error: true
+        timeout-minutes: 6
+        shell: bash
+        run: *trivy_scan
+
       - name: Push Docker image
         id: registry
         env:
@@ -290,7 +349,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Checkout infrastructure repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: JC-Foundry/JC-Infrastructure
           ref: main
@@ -305,7 +364,7 @@ jobs:
 
           [[ "$REF" =~ ^ghcr\.io/jc-foundry/monappoly@sha256:[0-9a-f]{64}$ ]]
 
-          file=applications/monappoly/compose.yaml
+          file=applications/jc-foundry/monappoly/compose.yaml
 
           test -f "$file"
           test "$(grep -c '^    image: ' "$file")" = 1

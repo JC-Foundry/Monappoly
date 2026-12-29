@@ -23,7 +23,7 @@
           <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <!-- Syncfusion -->
-        <PackageReference Include="Syncfusion.EJ2.AspNet.Core" Version="35.2.17" />
+        <PackageReference Include="Syncfusion.EJ2.AspNet.Core" Version="36.1.30" />
     </ItemGroup>
 
     <ItemGroup>
